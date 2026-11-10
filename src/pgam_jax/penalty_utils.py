@@ -629,14 +629,9 @@ def compute_energy_penalty_tensor_additive_component(
         # null(B). For this reason we can compute the null-space of the sum of the penality matrices and penalize that.
         # In the original code the sum was used, however, the mean is more stable when summing many matrices.
         null_pen = compute_penalty_null_space(out)
-        full_rank = (
-            null_pen[None]  # TODO: What is the None for?
-            if ~np.all(null_pen == 0)
-            else jnp.zeros(
-                (0, *null_pen.shape)
-            )  # TODO: empty array, so concatenation ignores it. Is this the right interpretation? Why not just put the jnp.concatenate in an if?
-        )
-        out = jnp.concatenate((out, full_rank), axis=0)
+        # Add the null-space penalty only if there is a null space
+        if not np.all(null_pen == 0):
+            out = jnp.concatenate((out, null_pen.reshape(1, *null_pen.shape)), axis=0)
 
     return out
 
