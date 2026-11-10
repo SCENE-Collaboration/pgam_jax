@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Sequence
 import nemos as nmo
 import numpy as np
 
-from ._nemos_compat import RandomCategory, get_n_inputs
+from ._nemos_compat import get_n_inputs
 from ._typing import InputArray
+from .basis import RandomCategory
 
 if TYPE_CHECKING:
     from pynapple import TsdFrame
@@ -286,7 +287,7 @@ def _should_drop_basis_col(
     but the option is added for matching the original implementation if required.
     """
     if isinstance(basis, RandomCategory):
-        # don't drop for ridge penalty
+        # don't drop for ridge penalty, the lambda*I already ensures identifiability
         return False
     if isinstance(basis, nmo.basis._basis_mixin.ConvBasisMixin):
         return drop_conv_basis_col

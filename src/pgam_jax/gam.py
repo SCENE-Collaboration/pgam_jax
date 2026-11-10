@@ -44,7 +44,6 @@ from ._nan_policy import (
     kept_rows_for_fit,
     validate_nan_handling,
 )
-from ._nemos_compat import FixedCategory, RandomCategory
 from ._p_values import weighted_chisq_pval
 from ._penalty_handler import PenaltyHandler
 from ._pql_gcv import gcv_compute_factory
@@ -60,6 +59,7 @@ from ._utils import (
     warn_if_not_float64,
     warn_if_x64_disabled,
 )
+from .basis import FixedCategory, RandomCategory
 from .concurvity import concurvity as _concurvity
 from .concurvity import term_blocks_from_infos
 from .iterative_optim import (
@@ -1085,8 +1085,6 @@ class GAM:
         ph = self._build_penalty_handler(penalty_tree, infos)
         compute_sqrt, compute_log_det_and_grad = ph.build()
 
-        # TODO: What happens if the null-space penalty is dropped because there is no null-space?
-        # I think the penalty_tree still has 2, so there are 2 regularizer strengths assigned.
         if init_regularizer_strength is None:
             init_regularizer_strength = self._init_regularizer_strength(penalty_tree)
 

@@ -8,6 +8,7 @@ if bool_env("JAX_ENABLE_X64", True):
 # monkey-patch nemos.basis.BSplineEval and nemos.basis.BSPlineConv to have a derivative() method
 from ._patch_nemos import *  # isort: skip
 
+from .basis import FixedCategory, RandomCategory
 from .gam import GAM
 
-__all__ = ["GAM"]
+__all__ = ["GAM", "FixedCategory", "RandomCategory"]

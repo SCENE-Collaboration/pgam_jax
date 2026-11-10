@@ -11,8 +11,7 @@ import nemos as nmo
 import numpy as np
 import pytest
 
-from pgam_jax import GAM
-from pgam_jax._nemos_compat import FixedCategory, RandomCategory
+from pgam_jax import GAM, FixedCategory, RandomCategory
 from pgam_jax.penalty_utils import (
     compute_penalty_blocks,
     identifiability_square_fns_per_component,
