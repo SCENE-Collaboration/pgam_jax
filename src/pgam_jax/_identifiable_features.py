@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Sequence
 import nemos as nmo
 import numpy as np
 
-from ._nemos_compat import get_n_inputs, RandomCategory
+from ._nemos_compat import RandomCategory, get_n_inputs
 from ._typing import InputArray
 
 if TYPE_CHECKING:

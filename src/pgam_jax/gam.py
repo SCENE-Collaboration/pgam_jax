@@ -13,6 +13,7 @@ from nemos.basis import (
     AdditiveBasis,
     BSplineConv,
     BSplineEval,
+    Category,
     CyclicBSplineConv,
     CyclicBSplineEval,
     MultiplicativeBasis,
@@ -21,8 +22,6 @@ from nemos.glm.initialize_parameters import (
     INVERSE_FUNCS,
     initialize_intercept_matching_mean_rate,
 )
-from ._nemos_compat import FixedCategory, RandomCategory
-from nemos.basis import Category
 from nemos.observation_models import Observations, PoissonObservations
 from nemos.type_casting import all_same_time_info
 from nemos.validation import check_same_shape_on_axis
@@ -45,6 +44,7 @@ from ._nan_policy import (
     kept_rows_for_fit,
     validate_nan_handling,
 )
+from ._nemos_compat import FixedCategory, RandomCategory
 from ._p_values import weighted_chisq_pval
 from ._penalty_handler import PenaltyHandler
 from ._pql_gcv import gcv_compute_factory
@@ -506,11 +506,11 @@ class GAM:
         for S_tensor, info in zip(penalty_tree, infos, strict=True):
             basis_comp = info.basis
             id_fn = DROP_LAST_COL if info.drops_identifiability_column else IDENTITY
-            # single can use the fast path
             if isinstance(basis_comp, FixedCategory):
-                ph.add_no_penalty(S_tensor[0], identifiability_fn=id_fn)
+                ph.add_no_penalty(S_tensor.shape[-1], identifiability_fn=id_fn)
             elif isinstance(basis_comp, RandomCategory):
-                ph.add_ridge_penalty(S_tensor[0], identifiability_fn=id_fn)
+                ph.add_ridge_penalty(S_tensor.shape[-1], identifiability_fn=id_fn)
+            # single can use the fast path
             elif not isinstance(basis_comp, MultiplicativeBasis):
                 ph.add(
                     S_tensor[0],
@@ -637,19 +637,23 @@ class GAM:
         space. The identifiability column is still removed downstream.
         """
 
-        def _penalize_null_space(basis):
-            return not isinstance(basis, Category)
+        def _penalty_tensor(info):
+            q = info.n_nonempty
+            if isinstance(info.basis, FixedCategory):
+                return jnp.zeros((0, q, q))
+            if isinstance(info.basis, RandomCategory):
+                return jnp.eye(q).reshape(1, q, q)
+            if isinstance(info.basis, Category):
+                raise TypeError("Use FixedCategory or RandomCategory.")
 
-        return [
-            compute_energy_penalty_tensor_additive_component(
+            return compute_energy_penalty_tensor_additive_component(
                 info.basis,
                 self.n_simpson_sample,
-                # penalize_null_space=True, # works, but it's better to be explicit
-                penalize_null_space=_penalize_null_space(info.basis),
+                penalize_null_space=True,
                 keep=info.nonempty_mask,
             )
-            for info in infos
-        ]
+
+        return [_penalty_tensor(info) for info in infos]
 
     @property
     def min_obs(self) -> int | None:

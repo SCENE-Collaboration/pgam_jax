@@ -6,12 +6,12 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-from nemos.basis import AdditiveBasis, BSplineEval, MultiplicativeBasis, Category
+from nemos.basis import AdditiveBasis, BSplineEval, Category, MultiplicativeBasis
 from nemos.tree_utils import pytree_map_and_reduce
 from scipy import sparse
 
 from ._identifiable_features import BasisComponentInfo
-from ._nemos_compat import get_n_inputs, FixedCategory, RandomCategory
+from ._nemos_compat import get_n_inputs
 from .config import config
 
 
@@ -562,15 +562,8 @@ def compute_energy_penalty_factors(
             )
 
     def _penalty_matrix(b):
-        # categorical features don't get a penalty if they are fixed effects
-        if isinstance(b, FixedCategory):
-            return jnp.zeros((b.n_basis_funcs, b.n_basis_funcs))
-        # categorical features get ridge penalty if they are random effects
-        if isinstance(b, RandomCategory):
-            return jnp.eye(b.n_basis_funcs)
-        # no other type of Category allowed
         if isinstance(b, Category):
-            raise TypeError("Use FixedCategory or RandomCategory")
+            raise TypeError("Category bases don't get an energy penalty.")
 
         return compute_energy_penalty(
             n_simpson_samples,
