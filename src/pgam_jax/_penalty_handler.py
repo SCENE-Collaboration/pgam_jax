@@ -377,6 +377,55 @@ class _KroneckerWithNullPenalty(_AbstractKronecker):
         return log_det_corr, grad_corr
 
 
+class NoPenalty(_AbstractPenalty):
+    id_fn: Callable = eqx.field(static=True)
+    n_coef: int = eqx.field(static=True)
+
+    @property
+    def rho_len(self):
+        # TODO: Change this to 0 -> rest has to be adjusted
+        # I like this because it clearly says that this component doesn't have an associated regularizer strength
+        # TODO: Can the other methods raise if called then?
+        return 1
+
+    def sqrt(self, rho):
+        return self.id_fn(jnp.zeros((self.n_coef, self.n_coef)))
+
+    def log_det_and_grad(self, rho):
+        return jnp.zeros(()), jnp.zeros_like(rho)
+
+
+class RidgePenalty(_AbstractPenalty):
+    id_fn: Callable = eqx.field(static=True)
+    n_coef: int = eqx.field(static=True)
+
+    @property
+    def rho_len(self):
+        return 1
+
+    @property
+    def rank(self):
+        if self.id_fn is IDENTITY:
+            return self.n_coef
+        if self.id_fn is DROP_LAST_COL:
+            return self.n_coef - 1
+        raise NotImplementedError(
+            f"Ridge penalty not implemented for id_fn={self.id_fn}"
+        )
+
+    def sqrt(self, rho):
+        # sqrt(lambda) * id_fn(I)
+        return jnp.exp(0.5 * rho[0]) * self.id_fn(jnp.eye(self.n_coef))
+
+    def log_det_and_grad(self, rho):
+        log_det = self.rank * rho[0]
+        grad = jnp.full_like(rho, self.rank)
+        return log_det, grad
+
+    def __check_init__(self):
+        self.rank  # raise early for unknown id_fn
+
+
 class _GeneralPenalty(_AbstractPenalty):
     id_fn: Callable = eqx.field(static=True)
     U_keep: jnp.ndarray  # (q, r)
@@ -449,6 +498,23 @@ def _check_rho_lengths(rhos, penalties):
 class PenaltyHandler:
     def __init__(self):
         self._penalties: list[_AbstractPenalty] = []
+
+    def add_no_penalty(self, S, identifiability_fn: Callable):
+        # TODO: use n_features or n_coef consistently
+        n_features = S.shape[0]
+        assert S.shape == (n_features, n_features)
+        assert jnp.allclose(S, jnp.zeros((n_features, n_features)))
+
+        self._penalties.append(NoPenalty(id_fn=identifiability_fn, n_coef=n_features))
+
+    def add_ridge_penalty(self, S, identifiability_fn: Callable):
+        n_features = S.shape[0]
+        assert S.shape == (n_features, n_features)
+        assert jnp.allclose(S, jnp.eye(n_features))
+
+        self._penalties.append(
+            RidgePenalty(id_fn=identifiability_fn, n_coef=n_features)
+        )
 
     def add(self, S_tensor, penalize_null_space: bool, identifiability_fn: Callable):
         """

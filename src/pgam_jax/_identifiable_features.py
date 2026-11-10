@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Sequence
 import nemos as nmo
 import numpy as np
 
-from ._nemos_compat import get_n_inputs
+from ._nemos_compat import get_n_inputs, RandomCategory
 from ._typing import InputArray
 
 if TYPE_CHECKING:
@@ -285,6 +285,9 @@ def _should_drop_basis_col(
     Convolution doesn't create linearly dependent columns, so in theory there is no need to drop,
     but the option is added for matching the original implementation if required.
     """
+    if isinstance(basis, RandomCategory):
+        # don't drop for ridge penalty
+        return False
     if isinstance(basis, nmo.basis._basis_mixin.ConvBasisMixin):
         return drop_conv_basis_col
     return not removed_nonempty

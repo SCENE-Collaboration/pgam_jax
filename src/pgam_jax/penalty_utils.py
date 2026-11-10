@@ -6,12 +6,12 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-from nemos.basis import AdditiveBasis, BSplineEval, MultiplicativeBasis
+from nemos.basis import AdditiveBasis, BSplineEval, MultiplicativeBasis, Category
 from nemos.tree_utils import pytree_map_and_reduce
 from scipy import sparse
 
 from ._identifiable_features import BasisComponentInfo
-from ._nemos_compat import get_n_inputs
+from ._nemos_compat import get_n_inputs, FixedCategory, RandomCategory
 from .config import config
 
 
@@ -547,6 +547,12 @@ def compute_energy_penalty_factors(
     """
     components = list(basis_component._iterate_over_components())
     if isinstance(basis_component, MultiplicativeBasis):
+        for c in components:
+            if isinstance(c, Category):
+                raise NotImplementedError(
+                    "Categorical features within MultiplicativeBasis are not supported yet."
+                )
+
         bad = [c for c in components if get_n_inputs(c) != 1]
         if bad:
             raise ValueError(
@@ -555,14 +561,24 @@ def compute_energy_penalty_factors(
                 "The Kronecker stable sqrt requires every factor to be a 1-D basis."
             )
 
-    return [
-        compute_energy_penalty(
+    def _penalty_matrix(b):
+        # categorical features don't get a penalty if they are fixed effects
+        if isinstance(b, FixedCategory):
+            return jnp.zeros((b.n_basis_funcs, b.n_basis_funcs))
+        # categorical features get ridge penalty if they are random effects
+        if isinstance(b, RandomCategory):
+            return jnp.eye(b.n_basis_funcs)
+        # no other type of Category allowed
+        if isinstance(b, Category):
+            raise TypeError("Use FixedCategory or RandomCategory")
+
+        return compute_energy_penalty(
             n_simpson_samples,
             b.derivative,
             getattr(b, "bounds", None) or (0.0, 1.0),
         )
-        for b in components
-    ]
+
+    return [_penalty_matrix(b) for b in components]
 
 
 def compute_energy_penalty_tensor_additive_component(
@@ -621,11 +637,14 @@ def compute_energy_penalty_tensor_additive_component(
         # In the original code the sum was used, however, the mean is more stable when summing many matrices.
         null_pen = compute_penalty_null_space(out)
         full_rank = (
-            null_pen[None]
+            null_pen[None]  # TODO: What is the None for?
             if ~np.all(null_pen == 0)
-            else jnp.zeros((0, *null_pen.shape))
+            else jnp.zeros(
+                (0, *null_pen.shape)
+            )  # TODO: empty array, so concatenation ignores it. Is this the right interpretation? Why not just put the jnp.concatenate in an if?
         )
         out = jnp.concatenate((out, full_rank), axis=0)
+
     return out
 
 

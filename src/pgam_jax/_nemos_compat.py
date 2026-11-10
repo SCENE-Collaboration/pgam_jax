@@ -6,6 +6,14 @@ from packaging.version import Version
 _NEMOS_HAS_N_INPUTS = Version(nemos.__version__) >= Version("0.2.7")
 
 
+class FixedCategory(nemos.basis.Category):
+    pass
+
+
+class RandomCategory(nemos.basis.Category):
+    pass
+
+
 def get_n_inputs(basis) -> int:
     """Return the number of inputs a basis component consumes.
 

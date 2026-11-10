@@ -21,6 +21,8 @@ from nemos.glm.initialize_parameters import (
     INVERSE_FUNCS,
     initialize_intercept_matching_mean_rate,
 )
+from ._nemos_compat import FixedCategory, RandomCategory
+from nemos.basis import Category
 from nemos.observation_models import Observations, PoissonObservations
 from nemos.type_casting import all_same_time_info
 from nemos.validation import check_same_shape_on_axis
@@ -505,7 +507,11 @@ class GAM:
             basis_comp = info.basis
             id_fn = DROP_LAST_COL if info.drops_identifiability_column else IDENTITY
             # single can use the fast path
-            if not isinstance(basis_comp, MultiplicativeBasis):
+            if isinstance(basis_comp, FixedCategory):
+                ph.add_no_penalty(S_tensor[0], identifiability_fn=id_fn)
+            elif isinstance(basis_comp, RandomCategory):
+                ph.add_ridge_penalty(S_tensor[0], identifiability_fn=id_fn)
+            elif not isinstance(basis_comp, MultiplicativeBasis):
                 ph.add(
                     S_tensor[0],
                     penalize_null_space=True,
@@ -595,6 +601,7 @@ class GAM:
         # M_null: _get_penalty_tree penalises every smooth's null space
         # (penalize_null_space=True), so the only unpenalised direction is the
         # intercept. M_null is 1, analytically, with no rank estimation.
+        # TODO: FixedCategory doesn't penalize its columns -> those have to be added here
         M_null = 1
 
         # phi = 1: Laplace-REML is Poisson-only here (enforced at construction).
@@ -629,11 +636,16 @@ class GAM:
         Remove empty rows and columns before measuring each penalty's null
         space. The identifiability column is still removed downstream.
         """
+
+        def _penalize_null_space(basis):
+            return not isinstance(basis, Category)
+
         return [
             compute_energy_penalty_tensor_additive_component(
                 info.basis,
                 self.n_simpson_sample,
-                penalize_null_space=True,
+                # penalize_null_space=True, # works, but it's better to be explicit
+                penalize_null_space=_penalize_null_space(info.basis),
                 keep=info.nonempty_mask,
             )
             for info in infos
@@ -754,7 +766,6 @@ class GAM:
         self, penalty_tree: list[jnp.ndarray]
     ) -> list[jnp.ndarray]:
         """Initialize log-space regularizer strengths to zero (i.e. lambda=1) for each penalty component."""
-        # in the example there was: regularizer_strength = [jnp.log(jnp.array([1.0, 2.0]))] * 2
         return [jnp.zeros(pen.shape[0]) for pen in penalty_tree]
 
     # TODO: Test against the original implementation
@@ -1070,6 +1081,8 @@ class GAM:
         ph = self._build_penalty_handler(penalty_tree, infos)
         compute_sqrt, compute_log_det_and_grad = ph.build()
 
+        # TODO: What happens if the null-space penalty is dropped because there is no null-space?
+        # I think the penalty_tree still has 2, so there are 2 regularizer strengths assigned.
         if init_regularizer_strength is None:
             init_regularizer_strength = self._init_regularizer_strength(penalty_tree)
 
