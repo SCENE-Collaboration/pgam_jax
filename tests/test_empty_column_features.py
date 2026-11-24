@@ -159,10 +159,7 @@ class TestComponentInfos:
 
     def test_slices_shrink_with_the_mask(self, mixed_basis):
         infos = _detected_infos(mixed_basis, [6, 7, 20], {0: [1], 2: list(range(5))})
-        widths = [
-            i.identifiable_feature_slice.stop - i.identifiable_feature_slice.start
-            for i in infos
-        ]
+        widths = [i.n_identifiable_features for i in infos]
         assert widths == [5 - 1, 7 - 1, 15 - 1]
         starts = [i.identifiable_feature_slice.start for i in infos]
         assert starts == [0, 4, 10]

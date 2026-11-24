@@ -598,11 +598,15 @@ class GAM:
         coef0, intercept0 = init_params
         init_beta = jnp.concatenate([jnp.atleast_1d(intercept0), coef0])
 
-        # M_null: _get_penalty_tree penalises every smooth's null space
-        # (penalize_null_space=True), so the only unpenalised direction is the
-        # intercept. M_null is 1, analytically, with no rank estimation.
-        # TODO: FixedCategory doesn't penalize its columns -> those have to be added here
+        # M_null: number of unpenalised coefficients, counted analytically with
+        # no rank estimation. _get_penalty_tree penalises every smooth's null
+        # space (penalize_null_space=True), so smooths add nothing. The
+        # intercept adds 1. FixedCategory has no penalty, so each of its fitted
+        # coefficients (after the identifiability drop) adds 1.
         M_null = 1
+        for info in infos:
+            if isinstance(info.basis, FixedCategory):
+                M_null += info.n_identifiable_features
 
         # phi = 1: Laplace-REML is Poisson-only here (enforced at construction).
         inner_solve = make_inner_solver(

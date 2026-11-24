@@ -224,6 +224,17 @@ class BasisComponentInfo:
         return int(self.nonempty_mask.sum())
 
     @property
+    def n_identifiable_features(self) -> int:
+        """
+        Number of columns of this component in the fitted design matrix.
+
+        Counted after the (near-)empty column drop and the identifiability column drop.
+        Equal to the number of fitted coefficients of the component.
+        """
+        s = self.identifiable_feature_slice
+        return s.stop - s.start
+
+    @property
     def n_empty(self) -> int:
         """
         Number of columns removed as (near-)empty from the full-width feature matrix.
