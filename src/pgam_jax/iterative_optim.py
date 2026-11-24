@@ -263,6 +263,9 @@ def pql_outer_iteration(
     if not use_scipy:
         _solve_inner = jax.jit(_solve_inner)
 
+    # check if there is any regularizer strength to optimize
+    has_reg_strength = any(leaf.size > 0 for leaf in jtu.tree_leaves(reg_strength))
+
     link_func = INVERSE_FUNCS[inv_link_func]
     get_pseudo_data_and_weight = model_constructors_for_weights_and_pseudo_data(
         variance_func, link_func, fisher_scoring=fisher_scoring
@@ -304,19 +307,31 @@ def pql_outer_iteration(
         new_coef = jtu.tree_unflatten(struct, unflatten_coeffs(coeffs[1:], leaf_shapes))
         new_intercept = coeffs[0]
 
-        # full optimization for regularizer strength
-        new_reg_strength, state = _solve_inner(
-            reg_strength,
-            Xw[:n_obs],
-            Q,
-            R,
-            yw[:n_obs],
-        )
-        new_reg_strength = jtu.tree_map(
-            lambda x: jnp.clip(x, -25, 30),
-            new_reg_strength,
-        )
-        new_inner_score = state.fun_val if use_scipy else state.value
+        if has_reg_strength:
+            # full optimization for regularizer strength
+            new_reg_strength, state = _solve_inner(
+                reg_strength,
+                Xw[:n_obs],
+                Q,
+                R,
+                yw[:n_obs],
+            )
+            new_reg_strength = jtu.tree_map(
+                lambda x: jnp.clip(x, -25, 30),
+                new_reg_strength,
+            )
+            new_inner_score = state.fun_val if use_scipy else state.value
+        else:
+            # no lambda to optimize, only compute the score for the convergence check
+            new_reg_strength = reg_strength
+            new_inner_score = inner_func(
+                new_reg_strength,
+                penalty_tree=penalty_tree,
+                X=Xw[:n_obs],
+                Q=Q,
+                R=R,
+                y=yw[:n_obs],
+            )
 
         # convergence check
         converged = check_pql_convergence(
