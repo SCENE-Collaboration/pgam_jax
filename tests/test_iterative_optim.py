@@ -112,6 +112,28 @@ def test_check_pql_convergence_coef_and_reg_warmup_skips_iteration_zero():
     )
 
 
+@pytest.mark.parametrize(
+    "reg_strength",
+    [
+        pytest.param([jnp.zeros(0)], id="empty"),
+        pytest.param([jnp.zeros(2)], id="fixed_at_zero"),
+    ],
+)
+def test_check_pql_convergence_coef_and_reg_converges_when_reg_strength_does_not_change(
+    reg_strength,
+):
+    # With "<", 0 < tol * 0 was False, so this case never converged.
+    assert check_pql_convergence(
+        "coef_and_reg",
+        iteration=1,
+        tol=1e-3,
+        old_params=_params(1.0),
+        new_params=_params(1.0 + 1e-4),
+        old_reg_strength=reg_strength,
+        new_reg_strength=reg_strength,
+    )
+
+
 def test_check_pql_convergence_score_matches_legacy_min_iteration():
     # score ignores params/reg deltas; it only looks at scores. Pass huge deltas
     # to demonstrate that.
