@@ -299,7 +299,9 @@ class GAM:
     intercept_ :
         Fitted intercept (available after ``fit``).
     regularizer_strength_ :
-        Log-space regularization strengths for each smooth term (available after ``fit``).
+        Log-space regularization strengths, as a list with one array per term
+        (available after ``fit``). A term with no penalty, for example
+        ``FixedCategory``, has an empty array.
     n_iter_ :
         Number of outer iterations performed (available after ``fit``).
     cov_beta_ :
