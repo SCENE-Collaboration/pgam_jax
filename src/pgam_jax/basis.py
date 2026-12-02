@@ -1,25 +1,76 @@
 """Bases that pgam_jax adds on top of the ``nemos.basis`` module."""
 
 import nemos
+from numpy.typing import NDArray
 
 
-class FixedCategory(nemos.basis.Category):
+class _StrictCategory(nemos.basis.Category):
+    """Category basis that raises on labels that are not in ``categories``."""
+
+    def __init__(
+        self,
+        categories: list | NDArray | int,
+        label: str | None = None,
+    ):
+        """
+        Create the basis with a fixed set of valid labels.
+
+        Parameters
+        ----------
+        categories :
+            The set of valid category labels. Accepted forms:
+
+            - ``int``: interpreted as the number of categories. Labels default to
+              ``[0, 1, ..., categories-1]``.
+            - ``list`` or ``NDArray``: the explicit list of unique category labels. Note
+              that the provided category labels will be sorted and stored as an attribute.
+              Column ``i`` of the one-hot encoding will correspond to ``basis.categories[i]``.
+              When a list is provided, it is converted to an ``NDArray`` via ``np.asarray``.
+              Mixed-type lists will be cast to a common dtype (for example, ``["a", 1]``
+              becomes ``array(['a', '1'], dtype='<U21')``).
+
+        label :
+            The label of the basis, intended to be descriptive of the task variable
+            being processed. For example: ``"trial_type"``, ``"stimulus_id"``.
+
+        Notes
+        -----
+        Unlike ``nemos.basis.Category``, the constructor has no ``out_of_category``
+        argument. It is always False, so a label that is not in ``categories``
+        raises an error in ``fit`` and in ``predict``.
+        """
+        # With out_of_category=True, nemos encodes an unknown label as all zeros.
+        # FixedCategory: the reference level has the same encoding after its column
+        # is dropped, so unknown labels would silently get the reference level's
+        # prediction.
+        # RandomCategory: all zeros adds no level effect, which is the average level.
+        # Unknown labels in the fit data would act as a hidden reference level.
+        super().__init__(categories=categories, out_of_category=False, label=label)
+
+
+class FixedCategory(_StrictCategory):
     """
     Categorical variable modeled as a fixed effect.
 
-    Each level gets its own coefficient, and the coefficients are not
-    penalized. One column is dropped for identifiability, so the dropped
-    level is the reference level and the other coefficients are differences
-    from it.
+    The coefficients are not penalized. One column is dropped for
+    identifiability, so the last level in ``categories`` is the reference
+    level and has no coefficient. The coefficient of each other level is the
+    difference between that level and the reference level, on the log scale.
+    If ``drop_empty_columns`` removes columns, the reference level can change.
     """
 
 
-class RandomCategory(nemos.basis.Category):
+class RandomCategory(_StrictCategory):
     """
     Categorical variable modeled as a random effect.
 
     Each level gets its own coefficient, and a ridge penalty (identity
     penalty matrix) shrinks all coefficients toward zero. No column is
-    dropped. The penalty already makes the coefficients unique, and keeping
-    all columns treats every level the same way.
+    dropped, so there is no reference level. Each coefficient is the
+    difference between its level and the unweighted average of the levels,
+    on the log scale.
+
+    Notes
+    -----
+    Prediction for a level that is not in ``categories`` is not supported.
     """

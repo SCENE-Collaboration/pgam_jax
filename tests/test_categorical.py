@@ -5,12 +5,13 @@ import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 
-from pgam_jax import GAM, FixedCategory
+from pgam_jax import GAM, FixedCategory, RandomCategory
 
 jax.config.update("jax_enable_x64", True)
 
 LEVELS_A = ["a1", "a2", "a3"]
 LEVELS_B = ["b1", "b2"]
+CATEGORY_CLASSES = [FixedCategory, RandomCategory]
 
 
 def _category_data(n=600, seed=0):
@@ -87,3 +88,49 @@ def test_two_fixed_categories_match_statsmodels_glm(method):
     np.testing.assert_allclose(gam.coef_, ref.params.to_numpy()[1:], rtol=1e-6)
     pred = gam.predict((grid["a"].to_numpy(), grid["b"].to_numpy()))
     np.testing.assert_allclose(pred, ref.predict(grid).to_numpy(), rtol=1e-6)
+
+
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+def test_category_has_no_out_of_category_option(category_cls):
+    """Unknown labels must always raise, so the nemos option is not exposed."""
+    basis = category_cls(LEVELS_A)
+    assert basis.out_of_category is False
+    assert "out_of_category" not in basis.get_params()
+    with pytest.raises(TypeError, match="out_of_category"):
+        category_cls(LEVELS_A, out_of_category=True)
+
+
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+def test_unknown_label_at_predict_raises(category_cls):
+    a, _, y = _category_data()
+    gam = GAM(category_cls(LEVELS_A)).fit((a,), y)
+
+    with pytest.raises(ValueError, match="zz"):
+        gam.predict((np.array([LEVELS_A[0], "zz"]),))
+
+
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+def test_label_not_in_categories_at_fit_raises(category_cls):
+    """A label in the fit data that is not in ``categories``, for example a typo."""
+    a, _, y = _category_data()
+
+    with pytest.raises(ValueError, match=LEVELS_A[-1]):
+        GAM(category_cls(LEVELS_A[:-1])).fit((a,), y)
+
+
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+def test_nan_label_at_fit_raises(category_cls):
+    """
+    A NaN label raises instead of becoming an all-zero row.
+
+    The nemos message does not mention NaN. Float labels without NaN must
+    work, so that the error comes from the NaN and not from the dtype.
+    """
+    rng = np.random.default_rng(0)
+    a = rng.integers(0, 3, 300).astype(float)
+    y = rng.poisson(np.exp(0.3 + 0.2 * a))
+    GAM(category_cls(3)).fit((a,), y)
+
+    a[10] = np.nan
+    with pytest.raises(ValueError):
+        GAM(category_cls(3)).fit((a,), y)
