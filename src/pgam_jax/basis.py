@@ -48,6 +48,7 @@ class _StrictCategory(nemos.basis.Category):
         super().__init__(categories=categories, out_of_category=False, label=label)
 
 
+# TODO: Add the option to set the reference level explicitly?
 class FixedCategory(_StrictCategory):
     """
     Categorical variable modeled as a fixed effect.
