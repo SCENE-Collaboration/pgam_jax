@@ -31,6 +31,7 @@ from ._identifiable_features import (
     BasisComponentInfo,
     _compute_full_width_feature_blocks,
     _get_basis_component_infos,
+    raise_on_empty_fixedcategory_levels,
     reduce_component_blocks,
     resolve_min_obs,
 )
@@ -693,6 +694,20 @@ class GAM:
         )
         return jnp.asarray(X)
 
+    def _blocks_restricted_to_fit_rows(self, blocks, y):
+        """
+        Select the rows of each block that the fit uses.
+
+        Used to count observations per column. Column counts must use these rows
+        and come before centering, because centering makes a sparse column dense.
+        Supported bases put NaNs across an entire component row, so full-width and
+        reduced designs select the same rows.
+        """
+        kept_rows = np.asarray(
+            kept_rows_for_fit(np.hstack(blocks), y, self.nan_handling)
+        )
+        return [block[kept_rows] for block in blocks]
+
     def _prepare_design_matrix(
         self,
         inputs: tuple[InputArray, ...],
@@ -709,21 +724,18 @@ class GAM:
         # the design is those same blocks with columns removed.
         unmasked = self._unmasked_component_infos()
         blocks = _compute_full_width_feature_blocks(unmasked, *inputs)
-        min_obs = self.min_obs
-        if min_obs is None:
+        if self.min_obs is None:
             infos = unmasked
+            if any(isinstance(info.basis, FixedCategory) for info in infos):
+                raise_on_empty_fixedcategory_levels(
+                    infos, self._blocks_restricted_to_fit_rows(blocks, y)
+                )
         else:
-            # Count observations before centering and only on fitting rows.
-            # Supported bases put NaNs across an entire component row, so
-            # full-width and reduced designs select the same fitting rows.
-            kept_rows = np.asarray(
-                kept_rows_for_fit(np.hstack(blocks), y, self.nan_handling)
-            )
             infos = _get_basis_component_infos(
                 self.basis,
                 drop_conv_basis_col=self.drop_conv_basis_col,
-                blocks=[block[kept_rows] for block in blocks],
-                min_obs=min_obs,
+                blocks=self._blocks_restricted_to_fit_rows(blocks, y),
+                min_obs=self.min_obs,
             )
         X_raw = jnp.asarray(reduce_component_blocks(blocks, infos))
         return X_raw, infos

@@ -1,4 +1,5 @@
 import jax
+import nemos as nmo
 import numpy as np
 import pandas as pd
 import pytest
@@ -134,3 +135,85 @@ def test_nan_label_at_fit_raises(category_cls):
     a[10] = np.nan
     with pytest.raises(ValueError):
         GAM(category_cls(3)).fit((a,), y)
+
+
+@pytest.mark.parametrize(
+    "categories, empty_levels",
+    [
+        (LEVELS_A + ["a4"], ["a4"]),
+        (["a0"] + LEVELS_A, ["a0"]),
+        (["a0"] + LEVELS_A + ["a4"], ["a0", "a4"]),
+    ],
+    ids=["last", "first", "two"],
+)
+def test_fixedcategory_empty_level_raises(categories, empty_levels):
+    """
+    A FixedCategory level with no data has an all-zero column.
+
+    The coefficients are then not unique, so the fit must raise before it runs.
+    One error names all empty levels.
+    """
+    a, _, y = _category_data()
+
+    with pytest.raises(ValueError, match="drop_empty_columns") as exc_info:
+        GAM(FixedCategory(categories)).fit((a,), y)
+    for level in empty_levels:
+        assert repr(level) in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "nan_in, nan_handling",
+    [("y", "drop"), ("y", "zero"), ("x", "drop")],
+)
+def test_fixedcategory_level_without_fit_rows_raises(nan_in, nan_handling):
+    """
+    Rows that the fit does not use do not count as data for a level.
+
+    Every row of the last level has a NaN in the response, or a NaN in the
+    other input with nan_handling="drop". So the fit has no data for it.
+    """
+    a, _, y = _category_data()
+    y = y.astype(float)
+    x = np.random.default_rng(1).uniform(size=a.shape[0])
+    rows = a == LEVELS_A[-1]
+    if nan_in == "y":
+        y[rows] = np.nan
+    elif nan_in == "x":
+        x[rows] = np.nan
+    else:
+        raise NotImplementedError(nan_in)
+    basis = FixedCategory(LEVELS_A) + nmo.basis.BSplineEval(6, bounds=(0, 1))
+
+    with pytest.raises(ValueError, match=repr(LEVELS_A[-1])):
+        GAM(basis, nan_handling=nan_handling).fit((a, x), y)
+
+
+def test_fixedcategory_empty_level_dropped_matches_level_means():
+    """
+    With drop_empty_columns=True, the empty column is dropped and the fit works.
+
+    Then the last remaining level is the reference, so there are 2 coefficients.
+    With no penalty, the fitted rate of each level is its mean count.
+    """
+    a, _, y = _category_data()
+    gam = GAM(FixedCategory(LEVELS_A + ["a4"]), drop_empty_columns=True).fit((a,), y)
+
+    assert gam.coef_.shape == (len(LEVELS_A) - 1,)
+    level_means = [y[a == level].mean() for level in LEVELS_A]
+    np.testing.assert_allclose(
+        gam.predict((np.array(LEVELS_A),)), level_means, rtol=1e-6
+    )
+
+
+def test_randomcategory_empty_level_fits():
+    """
+    The ridge penalty makes the RandomCategory fit unique, so no error.
+
+    The empty column is all zeros, so only the penalty acts on its coefficient,
+    and the coefficient is zero.
+    """
+    a, _, y = _category_data()
+    gam = GAM(RandomCategory(LEVELS_A + ["a4"])).fit((a,), y)
+
+    assert gam.coef_.shape == (len(LEVELS_A) + 1,)
+    np.testing.assert_allclose(gam.coef_[-1], 0.0, atol=1e-8)

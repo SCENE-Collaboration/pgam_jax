@@ -8,7 +8,7 @@ import numpy as np
 
 from ._nemos_compat import get_n_inputs
 from ._typing import InputArray
-from .basis import RandomCategory
+from .basis import FixedCategory, RandomCategory
 
 if TYPE_CHECKING:
     from pynapple import TsdFrame
@@ -94,6 +94,12 @@ class BasisComponentInfo:
           and the drop is not needed.
         - Convolutional bases: equal to ``GAM.drop_conv_basis_col``, which is False by
           default. See the ``GAM`` class docstring for context.
+        - Categorical bases:
+          - ``FixedCategory``: the same rule as evaluation bases. The level of the
+            dropped column becomes the reference level.
+          - ``RandomCategory``: always False. The ridge penalty already makes the
+            coefficients unique.
+
 
     See Also
     --------
@@ -442,3 +448,41 @@ def _compute_features_identifiable(
     return reduce_component_blocks(
         _compute_full_width_feature_blocks(infos, *inputs), infos
     )
+
+
+def raise_on_empty_fixedcategory_levels(
+    infos: tuple[BasisComponentInfo, ...], fit_blocks: Sequence[np.ndarray]
+) -> None:
+    """
+    Raise if a ``FixedCategory`` level has no data in the rows that the fit uses.
+
+    In other words, if the block corresponding to a ``FixedCategory`` basis has an all-zero column.
+    ``FixedCategory`` has no penalty, so the coefficients are then not unique. The fit
+    fails or gives meaningless coefficients.
+    Only needed when empty columns are kept (``min_obs`` is None), because otherwise empty
+    columns are dropped.
+
+    Parameters
+    ----------
+    infos :
+        Layout records of all components, one per block.
+    fit_blocks :
+        Full-width feature blocks, one per component, restricted to the rows that the fit uses.
+        Uncentered, before column drops.
+
+    Raises
+    ------
+    ValueError
+        If a ``FixedCategory`` component has a level with no data.
+    """
+    for info, block in zip(infos, fit_blocks, strict=True):
+        if isinstance(info.basis, FixedCategory):
+            n_obs = np.sum(np.abs(block) > 0, axis=0)
+            empty_mask = n_obs == 0
+            if np.any(empty_mask):
+                empty_levels = info.basis.categories[empty_mask]
+                raise ValueError(
+                    f"The following levels of basis {info.basis.label!r} have no data on rows that are kept"
+                    f" for fitting (e.g. rows where y is NaN do not count): {empty_levels.tolist()}."
+                    f" Set drop_empty_columns=True or remove these levels from the basis' categories."
+                )
