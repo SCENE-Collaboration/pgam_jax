@@ -59,6 +59,7 @@ class FixedCategory(_StrictCategory):
     difference between that level and the reference level, on the log scale.
     If ``drop_empty_columns`` is set, it drops the levels without fit data.
     Then the reference level is the last level with fit data.
+    ``predict`` raises for a level without fit data.
     """
 
 

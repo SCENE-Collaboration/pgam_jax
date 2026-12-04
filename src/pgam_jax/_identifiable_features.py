@@ -501,3 +501,48 @@ def raise_on_empty_fixedcategory_levels(
                     f" for fitting (e.g. rows where y is NaN do not count): {empty_levels.tolist()}."
                     f" Set drop_empty_columns=True or remove these levels from the basis' categories."
                 )
+
+
+def raise_on_levels_without_fit_data(
+    infos: tuple[BasisComponentInfo, ...], blocks: Sequence[np.ndarray]
+) -> None:
+    """
+    Raise if an input uses a ``FixedCategory`` level whose column was dropped in fit.
+
+    By default, prediction reuses the fitted layout: ``reduce_component_blocks``
+    drops the same columns that the fit dropped. For a ``FixedCategory``, that is
+    wrong. If the column of a level is dropped, the encoding of that level becomes
+    all zeros, which is the encoding of the reference level. Then ``predict``
+    silently gives the reference level's prediction for a level that has no
+    coefficient. So this check looks at the full-width blocks, before the columns
+    are dropped, and raises if a row uses a level that was dropped in fit.
+
+    ``GAM._transform_design_matrix_with_policy`` calls it, so it runs for
+    ``predict``, ``score``, and ``concurvity`` after a fit.
+
+    Parameters
+    ----------
+    infos :
+        Fitted layout records of all components, one per block.
+    blocks :
+        Full-width feature blocks of the new inputs, one per component.
+        Before column drops.
+
+    Raises
+    ------
+    ValueError
+        If a row uses a ``FixedCategory`` level whose column was dropped in fit.
+    """
+    for info, block in zip(infos, blocks, strict=True):
+        if not isinstance(info.basis, FixedCategory) or not info.is_masked:
+            continue
+        block = np.asarray(block)
+        dropped_in_fit = ~info.nonempty_mask
+        dropped_now_has_data = np.any(block[:, dropped_in_fit], axis=0)
+        if np.any(dropped_now_has_data):
+            unfit_categories = info.basis.categories[dropped_in_fit]
+            unfit_categories_with_data = unfit_categories[dropped_now_has_data]
+            raise ValueError(
+                f"Basis {info.basis.label!r} had no fit data for levels "
+                f"{unfit_categories_with_data.tolist()}, so the model has no estimate for them."
+            )

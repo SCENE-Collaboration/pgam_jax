@@ -315,3 +315,97 @@ def test_category_ignores_threshold_next_to_spline(category_cls):
     category_info, spline_info = gam.component_infos_
     assert category_info.nonempty_mask.all()
     np.testing.assert_array_equal(spline_info.nonempty_mask, [True] * 6 + [False] * 2)
+
+
+@pytest.mark.parametrize("empty, other_empty", [("a0", "a4"), ("a4", "a0")])
+def test_fixedcategory_predict_level_without_fit_data_raises(empty, other_empty):
+    """
+    Prediction for a FixedCategory level without fit data raises.
+
+    The fit drops the column of an empty level, so the encoding of that level
+    becomes all zeros. That is the encoding of the reference level, so without
+    the check in ``raise_on_levels_without_fit_data``, predict would silently
+    give the reference level's prediction. "a0" is the first level. "a4" is the
+    last level, so it is the reference level before the column drops.
+    The error names only the levels in the input.
+    """
+    a, _, y = _category_data()
+    categories = ["a0"] + LEVELS_A + ["a4"]
+    gam = GAM(FixedCategory(categories), drop_empty_columns=True).fit((a,), y)
+
+    with pytest.raises(ValueError, match=repr(empty)) as exc_info:
+        gam.predict((np.array([LEVELS_A[0], empty]),))
+    assert repr(other_empty) not in str(exc_info.value)
+
+    a_with_empty = a.copy()
+    a_with_empty[0] = empty
+    with pytest.raises(ValueError, match=repr(empty)):
+        gam.score((a_with_empty,), y)
+    gam.score((a,), y)
+
+
+def test_fixedcategory_threshold_empty_level_raises_rare_level_predicts():
+    """
+    With a threshold, only a level without fit data raises on predict.
+
+    The threshold's value is ignored, only completely empty columns are dropped.
+    "a0" has no rows, and "a1" has 3 rows, fewer than the threshold of 5.
+    Category bases ignore the threshold, so only the column of "a0" is dropped.
+    "a1" keeps its coefficient and predicts its mean.
+    """
+    a, y = _data_with_counts(RARE_LEVEL_COUNTS)
+    levels = list(RARE_LEVEL_COUNTS)
+    gam = GAM(FixedCategory(["a0"] + levels), drop_empty_columns=5).fit((a,), y)
+
+    with pytest.raises(ValueError, match="'a0'") as exc_info:
+        gam.predict((np.array(["a1", "a0"]),))
+    assert "'a1'" not in str(exc_info.value)
+
+    level_means = [y[a == level].mean() for level in levels]
+    np.testing.assert_allclose(gam.predict((np.array(levels),)), level_means, rtol=1e-6)
+
+
+def test_randomcategory_predict_level_without_fit_data_gives_average_level():
+    """
+    Prediction for a RandomCategory level without fit data gives the average level.
+
+    The predict check for levels without fit data must skip RandomCategory, so predict
+    does not raise.
+
+    With drop_empty_columns=True, the column of an empty level is dropped, so its
+    encoding is all zeros and adds no level effect. The coefficients sum to 0, so
+    the prediction is the average level: exp of the mean log prediction of the
+    levels with data. With drop_empty_columns=False, the column stays and its
+    coefficient is 0, so the prediction is the same.
+    """
+    a, _, y = _category_data()
+    categories = ["a0"] + LEVELS_A + ["a4"]
+    gam_drop = GAM(RandomCategory(categories), drop_empty_columns=True).fit((a,), y)
+    gam_keep = GAM(RandomCategory(categories)).fit((a,), y)
+
+    pred_drop = np.asarray(gam_drop.predict((np.array(categories),)))
+    pred_keep = np.asarray(gam_keep.predict((np.array(categories),)))
+    np.testing.assert_allclose(pred_drop, pred_keep, rtol=1e-6)
+    average_level = np.exp(np.mean(np.log(pred_drop[1:-1])))
+    np.testing.assert_allclose(pred_drop[[0, -1]], average_level, rtol=1e-6)
+
+
+def test_predict_check_finds_category_after_multi_input_component():
+    """
+    The predict check uses the correct category block after a component with 2 inputs.
+
+    The product of two B-splines is one component with 2 inputs. If the check
+    paired components with inputs, the category component would be paired with the
+    wrong input and the check would be incorrect.
+    """
+    a, _, y = _category_data()
+    x1, x2 = np.random.default_rng(1).uniform(size=(2, a.shape[0]))
+    product = nmo.basis.BSplineEval(4, bounds=(0, 1)) * nmo.basis.BSplineEval(
+        4, bounds=(0, 1)
+    )
+    basis = product + FixedCategory(["a0"] + LEVELS_A)
+    gam = GAM(basis, drop_empty_columns=True).fit((x1, x2, a), y)
+
+    gam.predict((x1[:3], x2[:3], a[:3]))
+    with pytest.raises(ValueError, match="'a0'"):
+        gam.predict((x1[:2], x2[:2], np.array([LEVELS_A[0], "a0"])))

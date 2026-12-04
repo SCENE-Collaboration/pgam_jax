@@ -32,6 +32,7 @@ from ._identifiable_features import (
     _compute_full_width_feature_blocks,
     _get_basis_component_infos,
     raise_on_empty_fixedcategory_levels,
+    raise_on_levels_without_fit_data,
     reduce_component_blocks,
     resolve_min_obs,
 )
@@ -681,6 +682,8 @@ class GAM:
             self.basis, drop_conv_basis_col=self.drop_conv_basis_col
         )
 
+    # TODO: Remove this method. Only tests call it, because
+    # _transform_design_matrix_with_policy now builds the design itself.
     def _compute_raw_design_matrix(
         self,
         inputs: tuple[InputArray, ...],
@@ -780,7 +783,10 @@ class GAM:
             raise AttributeError(
                 "GAM instance is not fitted yet. Call fit before predict."
             )
-        X_raw = self._compute_raw_design_matrix(inputs, self.component_infos_)
+        infos = self.component_infos_
+        blocks = _compute_full_width_feature_blocks(infos, *inputs)
+        raise_on_levels_without_fit_data(infos, blocks)
+        X_raw = jnp.asarray(reduce_component_blocks(blocks, infos))
         return apply_nan_policy_for_transform(
             X_raw,
             self.feature_mean_,
