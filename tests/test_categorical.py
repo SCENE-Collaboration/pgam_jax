@@ -24,6 +24,21 @@ def _category_data(n=600, seed=0):
     return a, b, rng.poisson(np.exp(eta))
 
 
+RARE_LEVEL_COUNTS = {"a1": 3, "a2": 400, "a3": 400, "a4": 400}
+
+
+def _data_with_counts(counts, seed=0):
+    """
+    Shuffled labels with the given number of rows per level, and Poisson counts.
+
+    The level effects are the same as in ``_category_data``.
+    """
+    rng = np.random.default_rng(seed)
+    a = rng.permutation(np.concatenate([[level] * n for level, n in counts.items()]))
+    eta = 0.3 + 0.4 * (a == "a2") - 0.3 * (a == "a3")
+    return a, rng.poisson(np.exp(eta)).astype(float)
+
+
 @pytest.mark.parametrize("use_scipy", [False, True])
 @pytest.mark.parametrize("convergence_criterion", ["score", "coef", "coef_and_reg"])
 @pytest.mark.parametrize("method", ["pql_reml", "pql_gcv"])
@@ -217,3 +232,86 @@ def test_randomcategory_empty_level_fits():
 
     assert gam.coef_.shape == (len(LEVELS_A) + 1,)
     np.testing.assert_allclose(gam.coef_[-1], 0.0, atol=1e-8)
+
+
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+@pytest.mark.parametrize(
+    "categories",
+    [["a1", "a2", "a3", "a4"], ["a0", "a1", "a2", "a3", "a4"]],
+    ids=["rare", "empty_and_rare"],
+)
+def test_category_threshold_matches_drop_empty_columns_true(category_cls, categories):
+    """
+    Category bases ignore the drop_empty_columns threshold.
+
+    "a1" has 3 rows, fewer than the threshold of 5, and keeps its column.
+    "a0" has no rows, so its column is dropped. So the fit is the same as with
+    drop_empty_columns=True.
+    """
+    a, y = _data_with_counts(RARE_LEVEL_COUNTS)
+    gam_thr = GAM(category_cls(categories), drop_empty_columns=5).fit((a,), y)
+    gam_one = GAM(category_cls(categories), drop_empty_columns=True).fit((a,), y)
+
+    (info,) = gam_thr.component_infos_
+    np.testing.assert_array_equal(info.nonempty_mask, np.isin(info.basis.categories, a))
+    np.testing.assert_allclose(gam_thr.coef_, gam_one.coef_, rtol=1e-6)
+
+
+def test_fixedcategory_rare_levels_predict_own_means():
+    """
+    Two rare levels keep their own coefficients under a threshold.
+
+    "a1" and "a2" have fewer rows than the threshold. If their columns were
+    dropped, both levels would get all-zero encodings and share one
+    coefficient. Then both would predict their combined mean, 11 / 7. The
+    counts are set so that the two level means differ (3 and 0.5).
+    """
+    a, y = _data_with_counts({"a1": 3, "a2": 4, "a3": 400, "a4": 400})
+    y[a == "a1"] = [3, 3, 3]
+    y[a == "a2"] = [0, 1, 0, 1]
+    levels = ["a1", "a2", "a3", "a4"]
+    gam = GAM(FixedCategory(levels), drop_empty_columns=5).fit((a,), y)
+
+    level_means = [y[a == level].mean() for level in levels]
+    np.testing.assert_allclose(gam.predict((np.array(levels),)), level_means, rtol=1e-6)
+
+
+def test_randomcategory_rare_level_coefficients_sum_to_zero():
+    """
+    A rare RandomCategory level keeps its coefficient under a threshold.
+
+    Every row has exactly one level, so the coefficients sum to 0. If the
+    column of the rare level were dropped, its rows would have no level, and
+    the sum would not be 0.
+    """
+    a, y = _data_with_counts(RARE_LEVEL_COUNTS)
+    gam = GAM(RandomCategory(list(RARE_LEVEL_COUNTS)), drop_empty_columns=5).fit(
+        (a,), y
+    )
+
+    assert gam.coef_.shape == (len(RARE_LEVEL_COUNTS),)
+    np.testing.assert_allclose(np.sum(gam.coef_), 0.0, atol=1e-6)
+
+
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+def test_category_ignores_threshold_next_to_spline(category_cls):
+    """
+    The threshold still applies to the other components.
+
+    Only 3 values of x are above 0.55, so the last 2 B-spline columns have
+    fewer than 5 nonzero rows, and they are dropped. "a1" also has 3 rows, but
+    its column stays.
+    """
+    a, _ = _data_with_counts(RARE_LEVEL_COUNTS)
+    rng = np.random.default_rng(2)
+    x = rng.uniform(0, 0.55, a.shape[0])
+    x[:3] = rng.uniform(0.9, 1.0, 3)
+    y = rng.poisson(np.exp(0.5 + 0.3 * np.sin(2 * np.pi * x)))
+    basis = category_cls(list(RARE_LEVEL_COUNTS)) + nmo.basis.BSplineEval(
+        8, bounds=(0, 1)
+    )
+    gam = GAM(basis, drop_empty_columns=5).fit((a, x), y)
+
+    category_info, spline_info = gam.component_infos_
+    assert category_info.nonempty_mask.all()
+    np.testing.assert_array_equal(spline_info.nonempty_mask, [True] * 6 + [False] * 2)

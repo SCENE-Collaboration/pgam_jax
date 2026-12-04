@@ -57,7 +57,8 @@ class FixedCategory(_StrictCategory):
     identifiability, so the last level in ``categories`` is the reference
     level and has no coefficient. The coefficient of each other level is the
     difference between that level and the reference level, on the log scale.
-    If ``drop_empty_columns`` removes columns, the reference level can change.
+    If ``drop_empty_columns`` is set, it drops the levels without fit data.
+    Then the reference level is the last level with fit data.
     """
 
 
@@ -74,4 +75,6 @@ class RandomCategory(_StrictCategory):
     Notes
     -----
     Prediction for a level that is not in ``categories`` is not supported.
+    A level in ``categories`` that has no rows in the fit data gets an effect
+    of 0. So ``predict`` gives the average level for it.
     """

@@ -254,6 +254,9 @@ class GAM:
         so that automatic dropping is disabled.
         The explicit convolutional column drop option is unchanged.
 
+        ``FixedCategory`` and ``RandomCategory`` ignore the integer threshold.
+        They drop only levels without fit data.
+
         A basis built over a full covariate range produces empty columns
         whenever the data cover only part of that range. Dropping columns
         reduces the coefficient space and changes the penalty model: removed

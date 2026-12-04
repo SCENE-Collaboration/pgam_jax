@@ -95,8 +95,9 @@ class BasisComponentInfo:
         - Convolutional bases: equal to ``GAM.drop_conv_basis_col``, which is False by
           default. See the ``GAM`` class docstring for context.
         - Categorical bases:
-          - ``FixedCategory``: the same rule as evaluation bases. The level of the
-            dropped column becomes the reference level.
+          - ``FixedCategory``: always True. It drops only empty columns, so the kept
+            columns are still collinear with the intercept. The last kept column is
+            dropped for identifiability, and its level is the reference level.
           - ``RandomCategory``: always False. The ridge penalty already makes the
             coefficients unique.
 
@@ -163,6 +164,8 @@ class BasisComponentInfo:
             If >1 and removes columns that are not exactly zero, the identifiability column
             drop for evaluation bases is not needed anymore and is disabled.
             If only all-zero columns are removed, the identifiability column rule is unchanged.
+            Category bases use 1 for any value that is not None, so they drop only levels
+            without fit data.
 
         Returns
         -------
@@ -180,6 +183,12 @@ class BasisComponentInfo:
                     f"Feature block for component {index} must be two-dimensional "
                     f"with {basis.n_basis_funcs} columns, got {block.shape}."
                 )
+            # Categories drop only empty levels. If a rare level's column was dropped, the level would
+            # merge into the reference (FixedCategory) or it would become a hidden reference level
+            # for the penalty (RandomCategory).
+            if isinstance(basis, (FixedCategory, RandomCategory)):
+                min_obs = 1
+
             counts = np.sum(np.abs(block) > 0, axis=0)
             mask = counts >= min_obs
             removed_nonempty = bool(np.any((counts > 0) & ~mask))
@@ -202,10 +211,16 @@ class BasisComponentInfo:
                     " Identifiability would remove that column,"
                     " leaving that component empty."
                 )
-            message += (
-                " Lower min_obs, use a smaller basis for that covariate,"
-                " or remove the component."
-            )
+            if isinstance(basis, (FixedCategory, RandomCategory)):
+                message += (
+                    " Category bases drop only levels without fit data, so min_obs is 1."
+                    " Remove the component, or add fit data for more levels."
+                )
+            else:
+                message += (
+                    " Lower min_obs, use a smaller basis for that covariate,"
+                    " or remove the component."
+                )
             raise ValueError(message)
 
         mask.setflags(write=False)
