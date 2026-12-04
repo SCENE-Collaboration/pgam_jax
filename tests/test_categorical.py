@@ -409,3 +409,42 @@ def test_predict_check_finds_category_after_multi_input_component():
     gam.predict((x1[:3], x2[:3], a[:3]))
     with pytest.raises(ValueError, match="'a0'"):
         gam.predict((x1[:2], x2[:2], np.array([LEVELS_A[0], "a0"])))
+
+
+def _bspline():
+    return nmo.basis.BSplineEval(5, bounds=(0, 1))
+
+
+PRODUCT_CASES = {
+    "fixed*spline": lambda a, b, x: (FixedCategory(LEVELS_A) * _bspline(), (a, x)),
+    "spline*fixed": lambda a, b, x: (_bspline() * FixedCategory(LEVELS_A), (x, a)),
+    "random*spline": lambda a, b, x: (RandomCategory(LEVELS_A) * _bspline(), (a, x)),
+    "spline*random": lambda a, b, x: (_bspline() * RandomCategory(LEVELS_A), (x, a)),
+    "fixed*fixed": lambda a, b, x: (
+        FixedCategory(LEVELS_A) * FixedCategory(LEVELS_B),
+        (a, b),
+    ),
+    "random*random": lambda a, b, x: (
+        RandomCategory(LEVELS_A) * RandomCategory(LEVELS_B),
+        (a, b),
+    ),
+    "fixed*random": lambda a, b, x: (
+        FixedCategory(LEVELS_A) * RandomCategory(LEVELS_B),
+        (a, b),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(PRODUCT_CASES))
+def test_category_in_product_raises(case):
+    """
+    A category inside a product basis is not supported yet, so fit raises.
+
+    This covers a category times a smooth in both orders, and a category times a category.
+    """
+    a, b, y = _category_data()
+    x = np.random.default_rng(1).uniform(size=a.shape[0])
+    basis, inputs = PRODUCT_CASES[case](a, b, x)
+
+    with pytest.raises(NotImplementedError, match="MultiplicativeBasis"):
+        GAM(basis).fit(inputs, y)
