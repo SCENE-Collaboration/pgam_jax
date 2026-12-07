@@ -203,6 +203,95 @@ def test_fixedcategory_level_without_fit_rows_raises(nan_in, nan_handling):
         GAM(basis, nan_handling=nan_handling).fit((a, x), y)
 
 
+@pytest.mark.parametrize("drop_empty_columns", [False, True])
+@pytest.mark.parametrize(
+    "level", [LEVELS_A[0], LEVELS_A[-1]], ids=["non_reference", "reference"]
+)
+def test_fixedcategory_level_with_only_zero_counts_raises(level, drop_empty_columns):
+    """
+    A FixedCategory level with rows but only zero counts has no finite estimate.
+
+    The Poisson rate of the level is estimated as 0, so its log rate goes to minus
+    infinity. With no penalty, the fit gives huge coefficients and a negative EDF.
+    The last level is the reference level, so this checks the reference too.
+    """
+    a, _, y = _category_data()
+    y[a == level] = 0
+
+    with pytest.raises(ValueError, match="only zero counts") as exc_info:
+        GAM(FixedCategory(LEVELS_A), drop_empty_columns=drop_empty_columns).fit((a,), y)
+    assert repr(level) in str(exc_info.value)
+    for other in set(LEVELS_A) - {level}:
+        assert repr(other) not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("nan_in", ["y", "x"])
+def test_fixedcategory_rejects_level_with_only_zero_counts_on_fit_rows(nan_in):
+    """
+    Counts on rows that the fit does not use do not count for a level.
+
+    All rows of the last level have zero counts, except a few rows that the fit
+    drops: their response is NaN, or the other input is NaN (nan_handling="drop").
+    """
+    a, _, y = _category_data()
+    y = y.astype(float)
+    x = np.random.default_rng(1).uniform(size=a.shape[0])
+    level = LEVELS_A[-1]
+    level_rows = np.flatnonzero(a == level)
+    y[level_rows] = 0
+    if nan_in == "y":
+        y[level_rows[:5]] = np.nan
+    elif nan_in == "x":
+        y[level_rows[:5]] = 3
+        x[level_rows[:5]] = np.nan
+    else:
+        raise NotImplementedError(nan_in)
+    basis = FixedCategory(LEVELS_A) + nmo.basis.BSplineEval(6, bounds=(0, 1))
+
+    with pytest.raises(ValueError, match="only zero counts") as exc_info:
+        GAM(basis, nan_handling="drop").fit((a, x), y)
+    assert repr(level) in str(exc_info.value)
+
+
+def test_zero_count_check_finds_category_after_multi_input_component():
+    """
+    The zero-count check uses the correct category block after a component with 2 inputs.
+
+    The product of two B-splines is one component with 2 inputs, so the number of
+    components and the number of inputs are different.
+    """
+    a, _, y = _category_data()
+    y[a == LEVELS_A[0]] = 0
+    x1, x2 = np.random.default_rng(1).uniform(size=(2, a.shape[0]))
+    product = nmo.basis.BSplineEval(4, bounds=(0, 1)) * nmo.basis.BSplineEval(
+        4, bounds=(0, 1)
+    )
+    basis = product + FixedCategory(LEVELS_A)
+
+    with pytest.raises(ValueError, match="only zero counts") as exc_info:
+        GAM(basis).fit((x1, x2, a), y)
+    assert repr(LEVELS_A[0]) in str(exc_info.value)
+
+
+def test_randomcategory_level_with_only_zero_counts_fits():
+    """The ridge penalty keeps the coefficient of a RandomCategory level finite, so no error."""
+    a, _, y = _category_data()
+    y[a == LEVELS_A[0]] = 0
+    gam = GAM(RandomCategory(LEVELS_A)).fit((a,), y)
+
+    assert np.all(np.isfinite(gam.coef_))
+
+
+def test_fixedcategory_prefit_concurvity_runs():
+    """Concurvity before fit has no response, so the zero-count check is skipped."""
+    a, _, _ = _category_data()
+    basis = FixedCategory(LEVELS_A) + nmo.basis.BSplineEval(6, bounds=(0, 1))
+    x = np.random.default_rng(1).uniform(size=a.shape[0])
+
+    with pytest.warns(UserWarning, match="not fitted"):
+        GAM(basis).concurvity((a, x))
+
+
 def test_fixedcategory_empty_level_dropped_matches_level_means():
     """
     With drop_empty_columns=True, the empty column is dropped and the fit works.

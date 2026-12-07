@@ -503,6 +503,54 @@ def raise_on_empty_fixedcategory_levels(
                 )
 
 
+def raise_on_fixedcategory_levels_without_counts(
+    infos: tuple[BasisComponentInfo, ...],
+    fit_blocks: Sequence[np.ndarray],
+    y_fit: np.ndarray,
+) -> None:
+    """
+    Raise if a ``FixedCategory`` level has fit rows but only zero counts.
+
+    The Poisson rate of such a level is estimated as 0, so its log rate has no
+    finite estimate. ``FixedCategory`` has no penalty to keep it finite, so the
+    coefficients and the EDF of the fit are meaningless.
+    The reference level is checked too, because the blocks are full-width.
+    Levels without fit rows are skipped. ``raise_on_empty_fixedcategory_levels``
+    or the empty-column drop handles them.
+    Specific to Poisson. Bernoulli would also need a check for levels with only ones.
+
+    Parameters
+    ----------
+    infos :
+        Layout records of all components, one per block.
+    fit_blocks :
+        Full-width feature blocks, one per component, restricted to the rows that the fit uses.
+        Uncentered, before column drops. ``FixedCategory`` blocks contain only zeros and ones.
+    y_fit :
+        Response restricted to the same rows as ``fit_blocks``.
+
+    Raises
+    ------
+    ValueError
+        If a ``FixedCategory`` component has a level with fit rows but only zero counts.
+    """
+    y_fit = np.asarray(y_fit)
+    for info, block in zip(infos, fit_blocks, strict=True):
+        if not isinstance(info.basis, FixedCategory):
+            continue
+        block = np.asarray(block)
+        has_rows = np.any(block, axis=0)
+        has_counts = np.any(block[y_fit > 0], axis=0)
+        no_counts = has_rows & ~has_counts
+        if np.any(no_counts):
+            raise ValueError(
+                f"Levels {info.basis.categories[no_counts].tolist()} of basis "
+                f"{info.basis.label!r} have only zero counts on the rows kept for fitting, "
+                "so their coefficients have no finite estimate. "
+                "Use RandomCategory, or remove or merge these levels."
+            )
+
+
 def raise_on_levels_without_fit_data(
     infos: tuple[BasisComponentInfo, ...], blocks: Sequence[np.ndarray]
 ) -> None:
