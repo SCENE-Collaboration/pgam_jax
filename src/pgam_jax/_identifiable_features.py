@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Sequence
 
+import jax
 import nemos as nmo
 import numpy as np
 
@@ -549,6 +550,51 @@ def raise_on_fixedcategory_levels_without_counts(
                 "so their coefficients have no finite estimate. "
                 "Use RandomCategory, or remove or merge these levels."
             )
+
+
+def raise_on_rank_deficient_fixedcategory_design(
+    X: jax.Array, infos: tuple[BasisComponentInfo, ...]
+) -> None:
+    """
+    Check the joint rank of the intercept and unpenalized categorical effects.
+
+    With two or more FixedCategory terms, one can be redundant with the
+    others on the rows used for fitting.
+
+    Compute rank in float64 using NumPy's default SVD tolerance.
+
+    Parameters
+    ----------
+    X :
+        Reduced, centered design matrix on the rows used for fitting.
+    infos :
+        Component layout records describing the column slices into ``X``.
+
+    Raises
+    ------
+    ValueError
+        If the intercept and the fixed category columns are linearly dependent.
+    """
+    fixedcategory_components = [
+        info for info in infos if isinstance(info.basis, FixedCategory)
+    ]
+    # fit rejects or drops empty levels, so a single reference-coded
+    # FixedCategory term and the intercept form a full-rank design
+    if len(fixedcategory_components) < 2:
+        return
+
+    fixedcategory_blocks = [
+        X[:, info.identifiable_feature_slice] for info in fixedcategory_components
+    ]
+    intercept = np.ones(X.shape[0], dtype=np.float64)
+    design = np.column_stack((intercept, *fixedcategory_blocks))
+    rank = np.linalg.matrix_rank(design)
+    if rank < design.shape[1]:
+        raise ValueError(
+            "The intercept and FixedCategory columns are rank deficient on the fit rows "
+            f"(rank {rank} for {design.shape[1]} coefficients). "
+            "The fit cannot estimate separate effects for these terms."
+        )
 
 
 def raise_on_levels_without_fit_data(

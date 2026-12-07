@@ -34,6 +34,7 @@ from ._identifiable_features import (
     raise_on_empty_fixedcategory_levels,
     raise_on_fixedcategory_levels_without_counts,
     raise_on_levels_without_fit_data,
+    raise_on_rank_deficient_fixedcategory_design,
     reduce_component_blocks,
     resolve_min_obs,
 )
@@ -767,6 +768,9 @@ class GAM:
         X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, self.nan_handling)
         if y is None:  # y was supplied, so this is an internal invariant.
             raise RuntimeError("NaN policy unexpectedly returned no response.")
+
+        raise_on_rank_deficient_fixedcategory_design(X, infos)
+
         return X, y, infos, feature_mean
 
     def _transform_design_matrix_with_policy(

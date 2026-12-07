@@ -106,6 +106,38 @@ def test_two_fixed_categories_match_statsmodels_glm(method):
     np.testing.assert_allclose(pred, ref.predict(grid).to_numpy(), rtol=1e-6)
 
 
+@pytest.mark.parametrize(
+    "second_levels, n_coefficients",
+    [((0, 1, 2), 5), ((0, 0, 1), 4)],
+    ids=["duplicate", "nested"],
+)
+def test_fixedcategory_redundant_terms_raise(
+    second_levels: tuple[int, ...], n_coefficients: int
+) -> None:
+    """Duplicate and nested factors are redundant even with spikes at every level."""
+    a = np.repeat([0, 1, 2], 4)
+    b = np.repeat(second_levels, 4)
+    y = np.ones(a.size)
+    basis = FixedCategory(3) + FixedCategory(np.unique(b))
+
+    with pytest.raises(
+        ValueError, match=rf"\(rank 3 for {n_coefficients} coefficients\)"
+    ):
+        GAM(basis).fit((a, b), y)
+
+
+def test_fixedcategory_joint_rank_uses_only_fit_rows() -> None:
+    """Dropping some responses makes a full-rank design redundant."""
+    a = np.tile([0, 0, 1, 1], 4)
+    b = np.tile([0, 1, 0, 1], 4)
+    y = np.ones(a.size)
+    y[a != b] = np.nan
+    basis = FixedCategory(2) + FixedCategory(2)
+
+    with pytest.raises(ValueError, match=r"\(rank 2 for 3 coefficients\)"):
+        GAM(basis).fit((a, b), y)
+
+
 @pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
 def test_category_has_no_out_of_category_option(category_cls):
     """Unknown labels must always raise, so the nemos option is not exposed."""
