@@ -184,6 +184,35 @@ def test_nan_label_at_fit_raises(category_cls):
         GAM(category_cls(3)).fit((a,), y)
 
 
+@pytest.mark.parametrize("category_cls", CATEGORY_CLASSES)
+def test_boolean_labels_fit_and_predict(category_cls):
+    """
+    Boolean labels with categories [False, True] give the same model as 0/1 labels.
+
+    nemos treats the categories [False, True] as its default [0, 1], and then
+    rejects Boolean labels. pgam_jax casts Boolean labels to int to avoid this.
+    """
+    rng = np.random.default_rng(0)
+    x = rng.random(400) < 0.4
+    y = rng.poisson(np.exp(0.3 + 0.5 * x))
+
+    gam_bool = GAM(category_cls([False, True])).fit((x,), y)
+    gam_int = GAM(category_cls([0, 1])).fit((x.astype(int),), y)
+
+    np.testing.assert_allclose(gam_bool.coef_, gam_int.coef_)
+    np.testing.assert_allclose(
+        gam_bool.predict((np.array([False, True]),)),
+        gam_int.predict((np.array([0, 1]),)),
+    )
+    if category_cls is FixedCategory:
+        # With no penalty, the fitted rate of each level is its mean count.
+        np.testing.assert_allclose(
+            gam_bool.predict((np.array([False, True]),)),
+            [y[~x].mean(), y[x].mean()],
+            rtol=1e-6,
+        )
+
+
 @pytest.mark.parametrize(
     "categories, empty_levels",
     [

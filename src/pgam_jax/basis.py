@@ -47,6 +47,16 @@ class _StrictCategory(nemos.basis.Category):
         # Unknown labels in the fit data would act as a hidden reference level.
         super().__init__(categories=categories, out_of_category=False, label=label)
 
+    def evaluate(self, xi):
+        # TODO: Remove this cast when nemos fixes the bug.
+        # nemos treats the classes [False, True] as the default classes [0, 1],
+        # and for the default classes it accepts only integer labels. So Boolean
+        # labels raise, even when the categories are [False, True].
+        # _compute_features calls evaluate, so this covers fit and predict.
+        if getattr(xi, "dtype", None) == bool:
+            xi = xi.astype(int)
+        return super().evaluate(xi)
+
 
 # TODO: Add the option to set the reference level explicitly?
 class FixedCategory(_StrictCategory):
