@@ -2186,7 +2186,7 @@ requires-dist = [
     { name = "jupyterlab-myst", marker = "extra == 'notebooks'" },
     { name = "jupytext", marker = "extra == 'notebooks'" },
     { name = "matplotlib", marker = "extra == 'dev'", specifier = ">=3.7" },
-    { name = "nemos" },
+    { name = "nemos", specifier = ">=0.2.9" },
     { name = "numpy" },
     { name = "packaging" },
     { name = "pandas", marker = "extra == 'notebooks'" },

@@ -29,7 +29,7 @@ dependencies = [
     "equinox>=0.13.1",
     "jax>=0.11",                    # jaxlib 0.10.x with SciPy 1.18 crashes in batched eigh on Windows
     "jaxopt",
-    "nemos",
+    "nemos>=0.2.9",                 # nemos.basis.Category first appears in 0.2.9
     "numpy",
     "packaging",
     "scipy",
