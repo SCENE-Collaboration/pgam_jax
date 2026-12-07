@@ -465,6 +465,30 @@ def test_fixedcategory_predict_level_without_fit_data_raises(empty, other_empty)
     gam.score((a,), y)
 
 
+@pytest.mark.parametrize("empty_level", ["a0", "a4"])
+def test_fixedcategory_smooth_compute_level_without_fit_data_raises(empty_level):
+    """An empty level must raise before its encoding becomes the reference row."""
+    a, _, y = _category_data()
+    categories = ["a0", *LEVELS_A, "a4"]
+    gam = GAM(FixedCategory(categories), drop_empty_columns=True).fit((a,), y)
+
+    grid = np.array([LEVELS_A[-1], empty_level])
+    with pytest.raises(ValueError, match=repr(empty_level)):
+        gam.smooth_compute(grid, component_index=0)
+
+
+def test_fixedcategory_smooth_compute_accepts_reference_after_empty_level_drop():
+    """The last fitted level remains a valid reference when a later level is empty."""
+    a, _, y = _category_data()
+    gam = GAM(FixedCategory([*LEVELS_A, "a4"]), drop_empty_columns=True).fit((a,), y)
+
+    mean, lower, upper = gam.smooth_compute(np.array(LEVELS_A), component_index=0)
+
+    log_level_means = np.log([y[a == level].mean() for level in LEVELS_A])
+    np.testing.assert_allclose(mean, log_level_means - log_level_means.mean(), atol=1e-6)
+    assert np.isfinite([lower, upper]).all()
+
+
 def test_fixedcategory_threshold_empty_level_raises_rare_level_predicts():
     """
     With a threshold, only a level without fit data raises on predict.

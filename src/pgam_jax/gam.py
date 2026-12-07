@@ -1427,6 +1427,19 @@ class GAM:
         upper :
             Upper bound of the confidence band, shape ``(n_samples,)``.
             Same type as ``mean``, and NaN at the same rows.
+
+        Raises
+        ------
+        AttributeError
+            If the model is not fitted.
+        ValueError
+            - If ``component_index`` is a label that matches no component.
+            - If the number of inputs does not match the component.
+            - If the inputs are not aligned.
+            - If an input uses a ``FixedCategory`` level that had no fit data.
+              Fit dropped the column of that level, so the model has no estimate
+              for it.
+            - If no row has finite features after the smooth is evaluated.
         """
         self._raise_if_not_fitted()
 
@@ -1442,8 +1455,11 @@ class GAM:
                 f"{info.n_inputs} input array(s), "
                 f"got {len(xi)}."
             )
+
         # TODO: Why is this called fX? isn't it X_i?
-        fX = jnp.asarray(info.compute_reduced_features(*xi))
+        full_width_block = info.basis._compute_features(*xi)
+        raise_on_levels_without_fit_data((info,), (full_width_block,))
+        fX = jnp.asarray(info.reduce_features(full_width_block))
 
         nan_filter = jnp.any(jnp.isnan(fX), axis=1)
         if not bool(jnp.any(~nan_filter)):

@@ -613,6 +613,7 @@ def raise_on_levels_without_fit_data(
 
     ``GAM._transform_design_matrix_with_policy`` calls it, so it runs for
     ``predict``, ``score``, and ``concurvity`` after a fit.
+    ``GAM.smooth_compute`` calls it on the block of the selected component.
 
     Parameters
     ----------
