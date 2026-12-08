@@ -739,10 +739,12 @@ class GAM:
                     min_obs=min_obs,
                 )
 
+            # this runs in fit, but not in concurvity
             if has_fixed_category and y is not None:
                 raise_on_fixedcategory_levels_without_counts(
                     infos, fit_blocks, np.asarray(y)[kept_rows]
                 )
+                raise_on_rank_deficient_fixedcategory_design(infos, fit_blocks)
 
         X_raw = jnp.asarray(reduce_component_blocks(blocks, infos))
         return X_raw, infos
@@ -768,8 +770,6 @@ class GAM:
         X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, self.nan_handling)
         if y is None:  # y was supplied, so this is an internal invariant.
             raise RuntimeError("NaN policy unexpectedly returned no response.")
-
-        raise_on_rank_deficient_fixedcategory_design(X, infos)
 
         return X, y, infos, feature_mean
 

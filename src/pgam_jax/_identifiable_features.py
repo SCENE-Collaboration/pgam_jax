@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Sequence
 
-import jax
 import nemos as nmo
 import numpy as np
 
@@ -553,7 +552,7 @@ def raise_on_fixedcategory_levels_without_counts(
 
 
 def raise_on_rank_deficient_fixedcategory_design(
-    X: jax.Array, infos: tuple[BasisComponentInfo, ...]
+    infos: tuple[BasisComponentInfo, ...], fit_blocks: Sequence[np.ndarray]
 ) -> None:
     """
     Check the joint rank of the intercept and unpenalized categorical effects.
@@ -561,32 +560,36 @@ def raise_on_rank_deficient_fixedcategory_design(
     With two or more FixedCategory terms, one can be redundant with the
     others on the rows used for fitting.
 
+    The check drops the columns of each FixedCategory block with
+    ``reduce_features``, as the design does. A one-hot block has one 1 in
+    each row, so its full-width columns add up to the intercept column. On
+    full-width blocks the check would always raise.
+
     Compute rank in float64 using NumPy's default SVD tolerance.
 
     Parameters
     ----------
-    X :
-        Reduced, centered design matrix on the rows used for fitting.
     infos :
-        Component layout records describing the column slices into ``X``.
+        Layout records of all components, one per block.
+    fit_blocks :
+        Full-width feature blocks, one per component, restricted to the rows that the fit uses.
 
     Raises
     ------
     ValueError
         If the intercept and the fixed category columns are linearly dependent.
     """
-    fixedcategory_components = [
-        info for info in infos if isinstance(info.basis, FixedCategory)
+    fixedcategory_blocks = [
+        info.reduce_features(block)
+        for info, block in zip(infos, fit_blocks, strict=True)
+        if isinstance(info.basis, FixedCategory)
     ]
     # fit rejects or drops empty levels, so a single reference-coded
     # FixedCategory term and the intercept form a full-rank design
-    if len(fixedcategory_components) < 2:
+    if len(fixedcategory_blocks) < 2:
         return
 
-    fixedcategory_blocks = [
-        X[:, info.identifiable_feature_slice] for info in fixedcategory_components
-    ]
-    intercept = np.ones(X.shape[0], dtype=np.float64)
+    intercept = np.ones(fixedcategory_blocks[0].shape[0], dtype=np.float64)
     design = np.column_stack((intercept, *fixedcategory_blocks))
     rank = np.linalg.matrix_rank(design)
     if rank < design.shape[1]:
