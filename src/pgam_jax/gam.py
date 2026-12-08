@@ -685,7 +685,7 @@ class GAM:
         )
 
     # TODO: Remove this method. Only tests call it, because
-    # _transform_design_matrix_with_policy now builds the design itself.
+    # _post_fit_design now builds the design itself.
     def _compute_raw_design_matrix(
         self,
         inputs: tuple[InputArray, ...],
@@ -702,7 +702,7 @@ class GAM:
         )
         return jnp.asarray(X)
 
-    def _prepare_design_matrix(
+    def _pre_fit_design(
         self,
         inputs: tuple[InputArray, ...],
         y: jnp.ndarray | None = None,
@@ -758,12 +758,12 @@ class GAM:
         Return ``(X, y, infos, feature_mean)`` without caching fitted state.
         ``fit`` stores the layout and the means only after it succeeds.
         """
-        X_raw, infos = self._prepare_design_matrix(inputs, y)
-        # TODO: Consider merging this call into _prepare_design_matrix and removing
-        # _fit_design_matrix. Both callers of _prepare_design_matrix apply the NaN
+        X_raw, infos = self._pre_fit_design(inputs, y)
+        # TODO: Consider merging this call into _pre_fit_design and removing
+        # _fit_design_matrix. Both callers of _pre_fit_design apply the NaN
         # policy right after it.
         # TODO: Let apply_nan_policy_for_fit accept precomputed kept_rows.
-        # With column dropping on, _prepare_design_matrix already selects the rows,
+        # With column dropping on, _pre_fit_design already selects the rows,
         # so they are selected twice.
         X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, self.nan_handling)
         if y is None:  # y was supplied, so this is an internal invariant.
@@ -773,7 +773,7 @@ class GAM:
 
         return X, y, infos, feature_mean
 
-    def _transform_design_matrix_with_policy(
+    def _post_fit_design(
         self,
         inputs: tuple[InputArray, ...],
     ) -> jnp.ndarray:
@@ -1211,7 +1211,7 @@ class GAM:
             inputs.
         """
         w, b = params
-        X = self._transform_design_matrix_with_policy(xi)
+        X = self._post_fit_design(xi)
         return self.observation_model.default_inverse_link_function(X @ w + b)
 
     def predict(self, xi: tuple[InputArray, ...]) -> jnp.ndarray | Tsd:
@@ -1339,7 +1339,7 @@ class GAM:
         self._validate_xi(xi, "GAM.concurvity")
         if hasattr(self, "coef_"):
             # Post-fit: reuse the cached centering and the fitted β.
-            X_transformed = self._transform_design_matrix_with_policy(xi)
+            X_transformed = self._post_fit_design(xi)
             valid_X_rows = ~_rows_with_nan(X_transformed)
             if not bool(jnp.any(valid_X_rows)):
                 raise ValueError("No valid design rows remain for concurvity.")
@@ -1358,7 +1358,7 @@ class GAM:
                 stacklevel=2,
             )
             # Recompute the layout on xi, ignoring any unsuccessful fit's mask.
-            X_raw, infos = self._prepare_design_matrix(xi)
+            X_raw, infos = self._pre_fit_design(xi)
             blocks = term_blocks_from_infos(infos)
             X_smooths, _, _ = apply_nan_policy_for_fit(X_raw, None, self.nan_handling)
             X = prepend_ones_for_intercept(X_smooths)
@@ -1796,7 +1796,7 @@ class GAM:
         """
         self._validate_xi(xi, "GAM.score")
         y = self._validate_y(xi, y, "GAM.score")
-        X = self._transform_design_matrix_with_policy(xi)
+        X = self._post_fit_design(xi)
         valid_X_rows = ~_rows_with_nan(X)
         valid_y_rows = get_valid_y_rows(y, n_rows=X.shape[0])
         score_rows = valid_X_rows & valid_y_rows

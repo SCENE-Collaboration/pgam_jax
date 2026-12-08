@@ -55,7 +55,7 @@ class BasisComponentInfo:
     from the design matrix also removes a coefficient and a row and column from the
     component's penalty matrices. This record keeps those in sync.
 
-    During a fit, ``GAM._prepare_design_matrix`` builds one record per component with
+    During a fit, ``GAM._pre_fit_design`` builds one record per component with
     ``_get_basis_component_infos``. The tuple of records is then passed along the fit
     and is used to build the design matrix and penalties.
 
@@ -108,7 +108,7 @@ class BasisComponentInfo:
     _get_basis_component_infos
     _compute_full_width_feature_blocks
     reduce_component_blocks
-    GAM._prepare_design_matrix
+    GAM._pre_fit_design
     GAM._get_penalty_tree
     GAM._build_penalty_handler
     """
@@ -156,7 +156,7 @@ class BasisComponentInfo:
             Design matrix block of the component.
             Used for checking for columns with fewer than ``min_obs`` nonzero elements.
             Uncentered, before column drops.
-            Its rows are pre-selected by the caller. E.g. ``_prepare_design_matrix`` selects
+            Its rows are pre-selected by the caller. E.g. ``_pre_fit_design`` selects
             rows for fitting by checking the NaN-policy.
             NaNs count as zero, matching the zero-fill NaN policy.
         min_obs :
@@ -611,7 +611,7 @@ def raise_on_levels_without_fit_data(
     coefficient. So this check looks at the full-width blocks, before the columns
     are dropped, and raises if a row uses a level that was dropped in fit.
 
-    ``GAM._transform_design_matrix_with_policy`` calls it, so it runs for
+    ``GAM._post_fit_design`` calls it, so it runs for
     ``predict``, ``score``, and ``concurvity`` after a fit.
     ``GAM.smooth_compute`` calls it on the block of the selected component.
 

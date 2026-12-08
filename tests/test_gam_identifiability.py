@@ -174,7 +174,7 @@ def test_predict_reuses_fitted_basis_and_training_centering():
     pred = gam.predict((x_pred,))
 
     assert pred.shape == x_pred.shape
-    transformed = gam._transform_design_matrix_with_policy((x_pred,))
+    transformed = gam._post_fit_design((x_pred,))
     uncentered = gam._compute_raw_design_matrix((x_pred,), gam.component_infos_)
     np.testing.assert_allclose(
         np.asarray(transformed),

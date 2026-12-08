@@ -74,7 +74,7 @@ def spline_design_and_penalties(a, x, y):
     levels = list(LEVEL_COUNTS)
     spline = nmo.basis.BSplineEval(N_BASIS_FUNCS, bounds=BOUNDS)
     gam = GAM(FixedCategory(levels) + spline)
-    X_raw, infos = gam._prepare_design_matrix((a, x), y)
+    X_raw, infos = gam._pre_fit_design((a, x), y)
     spline_info = infos[1]
     if not spline_info.drops_identifiability_column:
         raise RuntimeError("Expected the spline to drop a column for identifiability.")

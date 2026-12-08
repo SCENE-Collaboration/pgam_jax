@@ -152,7 +152,7 @@ def test_score_matches_manual_effective_row_likelihood(nan_handling):
     x[2] = np.nan
     y = jnp.arange(1.0, 10.0).at[6].set(jnp.nan)
 
-    X_transformed = gam._transform_design_matrix_with_policy((x,))
+    X_transformed = gam._post_fit_design((x,))
     valid_X_rows = ~_rows_with_nan(X_transformed)
     valid_y_rows = get_valid_y_rows(y, n_rows=x.size)
     score_rows = valid_X_rows & valid_y_rows
@@ -187,7 +187,7 @@ def test_drop_postfit_concurvity_matches_manually_filtered_design():
     x1 = x1_train.copy()
     x2 = x2_train.copy()
     x1[10] = np.nan
-    X_transformed = gam._transform_design_matrix_with_policy((x1, x2))
+    X_transformed = gam._post_fit_design((x1, x2))
     valid_X_rows = ~_rows_with_nan(X_transformed)
     X = prepend_ones_for_intercept(X_transformed[valid_X_rows])
     beta = jnp.concatenate([gam.intercept_, gam.coef_])
