@@ -518,7 +518,9 @@ def test_fixedcategory_smooth_compute_accepts_reference_after_empty_level_drop()
     mean, lower, upper = gam.smooth_compute(np.array(LEVELS_A), component_index=0)
 
     log_level_means = np.log([y[a == level].mean() for level in LEVELS_A])
-    np.testing.assert_allclose(mean, log_level_means - log_level_means.mean(), atol=1e-6)
+    np.testing.assert_allclose(
+        mean, log_level_means - log_level_means.mean(), atol=1e-6
+    )
     assert np.isfinite([lower, upper]).all()
 
 
@@ -655,7 +657,7 @@ def _assert_spline_matches_mgcv_fixture(gam, inputs, y, reference):
     The mgcv fits got these matrices through paraPen. If pgam_jax builds a
     different spline, the comparison with mgcv is not valid.
     """
-    X_raw, infos = gam._pre_fit_design(inputs, y)
+    X_raw, _, infos = gam._pre_fit_design(inputs, y)
     spline_info = infos[1]
     assert spline_info.drops_identifiability_column, MGCV_REGENERATE
     Xs = np.asarray(X_raw)[:, spline_info.identifiable_feature_slice]

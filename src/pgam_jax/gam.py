@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Callable, Literal
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
-import numpy as np
 from jaxopt import LBFGS, ScipyMinimize
 from nemos.basis import (
     AdditiveBasis,
@@ -42,8 +41,9 @@ from ._laplace_reml_fit import laplace_reml_outer_iteration, make_inner_solver
 from ._nan_policy import (
     NanHandling,
     _rows_with_nan,
-    apply_nan_policy_for_fit,
     apply_nan_policy_for_transform,
+    center_for_fit,
+    fill_or_reject_nans,
     get_valid_rows,
     get_valid_y_rows,
     raise_on_no_valid_rows,
@@ -707,47 +707,57 @@ class GAM:
         self,
         inputs: tuple[InputArray, ...],
         y: jnp.ndarray | None = None,
-    ) -> tuple[jnp.ndarray, tuple[BasisComponentInfo, ...]]:
+    ) -> tuple[jnp.ndarray, jnp.ndarray | None, tuple[BasisComponentInfo, ...]]:
         """
-        Set up the basis and select columns using the applicable input rows.
+        Set up the basis, pick the valid rows, and choose the columns on them.
 
-        Return the raw design and its layout without caching fitted state.
-        With no response, column counts use only the design NaN policy.
+        Return ``(X, y, infos)``. ``X`` is the design on the valid rows, with
+        NaNs filled under "zero", not centered. ``y`` is the response on the
+        same rows, or None. ``infos`` is the column layout. No fitted state is
+        stored.
+
+        Without a response, the valid rows depend only on the design and the NaN
+        policy, and the checks that need a response do not run. Concurvity before
+        fit calls it this way.
+
+        Raises
+        ------
+        ValueError
+            If no row is valid, or if a FixedCategory check fails on the valid
+            rows: a level without data (when ``min_obs`` is None), a level with
+            only zero counts, or a rank-deficient design.
         """
         self.basis.setup_basis(*inputs)
         # Evaluate the basis once. Detection needs the full-width blocks, and
         # the design is those same blocks with columns removed.
         infos = self._unmasked_component_infos()
         blocks = _compute_full_width_feature_blocks(infos, *inputs)
-        min_obs = self.min_obs
-        has_fixed_category = any(
-            isinstance(info.basis, FixedCategory) for info in infos
-        )
 
-        if min_obs is not None or has_fixed_category:
-            valid_rows = get_valid_rows(blocks, y, self.nan_handling)
-            raise_on_no_valid_rows(valid_rows, nan_handling=self.nan_handling)
-            fit_blocks = [block[valid_rows] for block in blocks]
+        valid_rows = get_valid_rows(blocks, y, self.nan_handling)
+        raise_on_no_valid_rows(valid_rows, nan_handling=self.nan_handling)
 
-            if min_obs is None:
-                raise_on_empty_fixedcategory_levels(infos, fit_blocks)
-            else:
-                infos = _get_basis_component_infos(
-                    self.basis,
-                    drop_conv_basis_col=self.drop_conv_basis_col,
-                    blocks=fit_blocks,
-                    min_obs=min_obs,
-                )
+        y_valid = None if y is None else jnp.asarray(y)[valid_rows]
+        fit_blocks = [block[valid_rows] for block in blocks]
 
-            # this runs in fit, but not in concurvity
-            if has_fixed_category and y is not None:
-                raise_on_fixedcategory_levels_without_counts(
-                    infos, fit_blocks, np.asarray(y)[valid_rows]
-                )
-                raise_on_rank_deficient_fixedcategory_design(infos, fit_blocks)
+        if self.min_obs is None:
+            raise_on_empty_fixedcategory_levels(infos, fit_blocks)
+        else:
+            infos = _get_basis_component_infos(
+                self.basis,
+                drop_conv_basis_col=self.drop_conv_basis_col,
+                blocks=fit_blocks,
+                min_obs=self.min_obs,
+            )
 
-        X_raw = jnp.asarray(reduce_component_blocks(blocks, infos))
-        return X_raw, infos
+        # this runs in fit, but not in concurvity
+        if y is not None:
+            raise_on_fixedcategory_levels_without_counts(infos, fit_blocks, y_valid)
+            raise_on_rank_deficient_fixedcategory_design(infos, fit_blocks)
+
+        X = jnp.asarray(reduce_component_blocks(fit_blocks, infos))
+        X = fill_or_reject_nans(X, self.nan_handling)
+
+        return X, y_valid, infos
 
     def _fit_design_matrix(
         self,
@@ -760,16 +770,8 @@ class GAM:
         Return ``(X, y, infos, feature_mean)`` without caching fitted state.
         ``fit`` stores the layout and the means only after it succeeds.
         """
-        X_raw, infos = self._pre_fit_design(inputs, y)
-        # TODO: Consider merging this call into _pre_fit_design and removing
-        # _fit_design_matrix. Both callers of _pre_fit_design apply the NaN
-        # policy right after it.
-        # TODO: Let apply_nan_policy_for_fit accept precomputed valid_rows.
-        # With column dropping on, _pre_fit_design already selects the rows,
-        # so they are selected twice.
-        X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, self.nan_handling)
-        if y is None:  # y was supplied, so this is an internal invariant.
-            raise RuntimeError("NaN policy unexpectedly returned no response.")
+        X, y, infos = self._pre_fit_design(inputs, y)
+        X, feature_mean = center_for_fit(X)
 
         return X, y, infos, feature_mean
 
@@ -1358,9 +1360,9 @@ class GAM:
                 stacklevel=2,
             )
             # Recompute the layout on xi, ignoring any unsuccessful fit's mask.
-            X_raw, infos = self._pre_fit_design(xi)
+            X, _, infos = self._pre_fit_design(xi)
             blocks = term_blocks_from_infos(infos)
-            X_smooths, _, _ = apply_nan_policy_for_fit(X_raw, None, self.nan_handling)
+            X_smooths, _ = center_for_fit(X)
             X = prepend_ones_for_intercept(X_smooths)
             beta = None
         return _concurvity(X, blocks, beta=beta, full=full, as_dataframe=as_dataframe)

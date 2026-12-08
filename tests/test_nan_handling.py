@@ -6,7 +6,6 @@ import pytest
 from pgam_jax import GAM
 from pgam_jax._nan_policy import (
     _rows_with_nan,
-    apply_nan_policy_for_fit,
     get_valid_y_rows,
 )
 from pgam_jax._utils import prepend_ones_for_intercept
@@ -69,12 +68,12 @@ def test_gam_fit_design_omits_nan_response_before_centering(nan_handling):
 
     X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
     X_raw = gam._compute_raw_design_matrix((x,), infos)
-    expected_X, expected_y, expected_feature_mean = apply_nan_policy_for_fit(
-        X_raw, y, nan_handling
-    )
+    rows = ~jnp.isnan(y)
+    expected_uncentered = X_raw[rows]
+    expected_feature_mean = expected_uncentered.mean(axis=0)
 
-    np.testing.assert_allclose(X, expected_X)
-    np.testing.assert_allclose(y_aligned, expected_y)
+    np.testing.assert_allclose(X, expected_uncentered - expected_feature_mean)
+    np.testing.assert_allclose(y_aligned, y[rows])
     np.testing.assert_allclose(feature_mean, expected_feature_mean)
     assert X.shape[0] == x.size - 1
 

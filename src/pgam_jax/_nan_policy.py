@@ -103,12 +103,12 @@ def _zero_fill(X: jax.Array) -> jax.Array:
 
 
 def raise_on_no_valid_rows(
-    valid_rows: np.ndarray | jax.Array,
+    valid_rows: np.ndarray,
     *,
     nan_handling: NanHandling,
 ) -> None:
     """Raise if no row is valid."""
-    if not bool(jnp.any(valid_rows)):
+    if not np.any(valid_rows):
         raise ValueError(
             f"No rows remain after applying nan_handling={nan_handling!r} "
             "and any response-row filtering."
@@ -120,68 +120,30 @@ def _center(X: jax.Array) -> tuple[jax.Array, jax.Array]:
     return X - feature_mean, feature_mean
 
 
-def _kept_rows(
-    X_raw: jax.Array,
-    valid_y_rows: jax.Array,
-    nan_handling: NanHandling,
-) -> jax.Array:
-    """Return the rows that reach the solver under this policy."""
+def fill_or_reject_nans(X: jax.Array, nan_handling: NanHandling) -> jax.Array:
+    """
+    Return the design on the valid rows without NaNs.
+
+    Under "zero", each NaN becomes 0. Under "drop", ``get_valid_rows`` already
+    removed every row with a NaN, so a NaN here is a bug, and this raises.
+    """
     if nan_handling == "zero":
-        # all rows of X will be valid after zero-filling
-        kept_rows = valid_y_rows
+        return _zero_fill(X)
     elif nan_handling == "drop":
-        kept_rows = valid_y_rows & ~_rows_with_nan(X_raw)
-    else:
-        assert_never(nan_handling)
-    raise_on_no_valid_rows(kept_rows, nan_handling=nan_handling)
-    return kept_rows
-
-
-def _fit_zero(
-    X_raw: jax.Array,
-    valid_y_rows: jax.Array,
-) -> tuple[jax.Array, jax.Array, jax.Array]:
-    """Keep response-valid rows and zero-fill their design NaNs."""
-    kept_rows = _kept_rows(X_raw, valid_y_rows, "zero")
-    X, feature_mean = _center(_zero_fill(X_raw[kept_rows]))
-    return X, feature_mean, kept_rows
-
-
-def _fit_drop(
-    X_raw: jax.Array,
-    valid_y_rows: jax.Array,
-) -> tuple[jax.Array, jax.Array, jax.Array]:
-    """Keep only rows valid in both the response and raw design."""
-    kept_rows = _kept_rows(X_raw, valid_y_rows, "drop")
-    X, feature_mean = _center(X_raw[kept_rows])
-    return X, feature_mean, kept_rows
-
-
-def apply_nan_policy_for_fit(
-    X_raw,
-    y,
-    nan_handling: NanHandling,
-) -> tuple[jax.Array, jax.Array | None, jax.Array]:
-    """Apply a design NaN policy for GAM.fit and optionally align a response to its rows."""
-    X_raw = _as_design_matrix(X_raw)
-    nan_handling = validate_nan_handling(nan_handling)
-
-    if y is None:
-        y_array = None
-        valid_y_rows = jnp.ones(X_raw.shape[0], dtype=bool)
-    else:
-        y_array = jnp.asarray(y)
-        valid_y_rows = get_valid_y_rows(y_array, n_rows=X_raw.shape[0])
-
-    if nan_handling == "zero":
-        X, feature_mean, kept_rows = _fit_zero(X_raw, valid_y_rows)
-    elif nan_handling == "drop":
-        X, feature_mean, kept_rows = _fit_drop(X_raw, valid_y_rows)
+        if jnp.any(jnp.isnan(X)):
+            raise RuntimeError(
+                "X at this point should not have NaNs. They should have already been dropped."
+            )
+        return X
     else:
         assert_never(nan_handling)
 
-    y = None if y_array is None else y_array[kept_rows]
-    return X, y, feature_mean
+
+def center_for_fit(X) -> tuple[jax.Array, jax.Array]:
+    """Center an already row and column-filtered design matrix."""
+    X = _as_design_matrix(X)
+    X, feature_mean = _center(X)
+    return X, feature_mean
 
 
 def _transform_zero(

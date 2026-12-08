@@ -3,13 +3,14 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-import pgam_jax._nan_policy as nan_policy
 from pgam_jax._nan_policy import (
     _rows_with_nan,
-    apply_nan_policy_for_fit,
     apply_nan_policy_for_transform,
+    center_for_fit,
+    fill_or_reject_nans,
     get_valid_rows,
     get_valid_y_rows,
+    raise_on_no_valid_rows,
     validate_nan_handling,
 )
 
@@ -87,82 +88,31 @@ def test_get_valid_rows_accepts_pynapple_blocks():
     )
 
 
-def test_fit_zero_removes_nan_responses_before_zero_fill_and_centering():
-    X_raw = jnp.array(
-        [
-            [1.0, jnp.nan],
-            [3.0, 5.0],
-            [7.0, 9.0],
-        ]
-    )
-    y = jnp.array([10.0, jnp.nan, 30.0])
-
-    X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, "zero")
-
-    np.testing.assert_allclose(y, [10.0, 30.0])
-    np.testing.assert_allclose(feature_mean, [4.0, 4.5])
-    np.testing.assert_allclose(
-        X,
-        [[-3.0, -4.5], [3.0, 4.5]],
-    )
+def test_raise_on_no_valid_rows():
+    raise_on_no_valid_rows(np.array([False, True]), nan_handling="drop")
+    with pytest.raises(ValueError, match="No rows remain.*'drop'"):
+        raise_on_no_valid_rows(np.zeros(2, dtype=bool), nan_handling="drop")
 
 
-def test_fit_drop_intersects_valid_design_and_response_rows():
-    X_raw = jnp.array(
-        [
-            [1.0, jnp.nan],
-            [3.0, 5.0],
-            [7.0, 9.0],
-            [11.0, 13.0],
-        ]
-    )
-    y = jnp.array([10.0, 20.0, jnp.nan, 40.0])
+def test_fill_or_reject_nans_zero_fills_nans():
+    X = jnp.array([[1.0, jnp.nan], [7.0, 9.0]])
 
-    X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, "drop")
+    np.testing.assert_allclose(fill_or_reject_nans(X, "zero"), [[1.0, 0.0], [7.0, 9.0]])
 
-    np.testing.assert_allclose(y, [20.0, 40.0])
+
+def test_fill_or_reject_nans_drop_keeps_values_and_rejects_nans():
+    X = jnp.array([[3.0, 5.0], [11.0, 13.0]])
+
+    np.testing.assert_array_equal(fill_or_reject_nans(X, "drop"), X)
+    with pytest.raises(RuntimeError, match="should not have NaNs"):
+        fill_or_reject_nans(X.at[0, 1].set(jnp.nan), "drop")
+
+
+def test_center_for_fit_subtracts_column_means():
+    X, feature_mean = center_for_fit(jnp.array([[3.0, 5.0], [11.0, 13.0]]))
+
     np.testing.assert_allclose(feature_mean, [7.0, 9.0])
     np.testing.assert_allclose(X, [[-4.0, -4.0], [4.0, 4.0]])
-
-
-def test_fit_drop_does_not_zero_fill_selected_rows(monkeypatch):
-    def fail_if_called(_):
-        raise AssertionError("drop fit must not zero-fill")
-
-    monkeypatch.setattr(nan_policy, "_zero_fill", fail_if_called)
-    X, _, _ = apply_nan_policy_for_fit(
-        jnp.array([[1.0, jnp.nan], [3.0, 5.0], [7.0, 9.0]]),
-        None,
-        "drop",
-    )
-
-    assert X.shape[0] == 2
-
-
-def test_fit_policy_without_response_supports_prefit_design_diagnostics():
-    X_raw = jnp.array([[1.0, jnp.nan], [3.0, 5.0], [7.0, 9.0]])
-
-    X_zero, y_zero, _ = apply_nan_policy_for_fit(X_raw, None, "zero")
-    X_drop, y_drop, _ = apply_nan_policy_for_fit(X_raw, None, "drop")
-
-    assert y_zero is None
-    assert y_drop is None
-    assert X_zero.shape[0] == 3
-    assert X_drop.shape[0] == 2
-    np.testing.assert_allclose(X_zero.mean(axis=0), 0.0, atol=1e-7)
-    np.testing.assert_allclose(X_drop.mean(axis=0), 0.0, atol=1e-7)
-
-
-@pytest.mark.parametrize(
-    ("X_raw", "mode", "y"),
-    [
-        (jnp.ones((2, 2)), "zero", jnp.array([jnp.nan, jnp.nan])),
-        (jnp.full((2, 2), jnp.nan), "drop", None),
-    ],
-)
-def test_fit_policy_rejects_no_surviving_rows(X_raw, mode, y):
-    with pytest.raises(ValueError, match="No rows remain"):
-        apply_nan_policy_for_fit(X_raw, y, mode)
 
 
 def test_transform_handlers_preserve_rows_and_expose_policy_eligibility():
@@ -183,7 +133,7 @@ def test_transform_handlers_preserve_rows_and_expose_policy_eligibility():
 
 def test_policy_helpers_validate_design_and_feature_shapes():
     with pytest.raises(ValueError, match="2-dimensional"):
-        apply_nan_policy_for_fit(jnp.ones(3), None, "zero")
+        center_for_fit(jnp.ones(3))
 
     with pytest.raises(ValueError, match="feature_mean must have shape"):
         apply_nan_policy_for_transform(jnp.ones((3, 2)), jnp.ones(3), "zero")
