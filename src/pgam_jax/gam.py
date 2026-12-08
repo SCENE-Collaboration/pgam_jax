@@ -44,8 +44,9 @@ from ._nan_policy import (
     _rows_with_nan,
     apply_nan_policy_for_fit,
     apply_nan_policy_for_transform,
+    get_valid_rows,
     get_valid_y_rows,
-    kept_rows_for_fit,
+    raise_on_no_valid_rows,
     validate_nan_handling,
 )
 from ._p_values import weighted_chisq_pval
@@ -724,10 +725,9 @@ class GAM:
         )
 
         if min_obs is not None or has_fixed_category:
-            kept_rows = np.asarray(
-                kept_rows_for_fit(np.hstack(blocks), y, self.nan_handling)
-            )
-            fit_blocks = [block[kept_rows] for block in blocks]
+            valid_rows = get_valid_rows(blocks, y, self.nan_handling)
+            raise_on_no_valid_rows(valid_rows, nan_handling=self.nan_handling)
+            fit_blocks = [block[valid_rows] for block in blocks]
 
             if min_obs is None:
                 raise_on_empty_fixedcategory_levels(infos, fit_blocks)
@@ -742,7 +742,7 @@ class GAM:
             # this runs in fit, but not in concurvity
             if has_fixed_category and y is not None:
                 raise_on_fixedcategory_levels_without_counts(
-                    infos, fit_blocks, np.asarray(y)[kept_rows]
+                    infos, fit_blocks, np.asarray(y)[valid_rows]
                 )
                 raise_on_rank_deficient_fixedcategory_design(infos, fit_blocks)
 
@@ -764,7 +764,7 @@ class GAM:
         # TODO: Consider merging this call into _pre_fit_design and removing
         # _fit_design_matrix. Both callers of _pre_fit_design apply the NaN
         # policy right after it.
-        # TODO: Let apply_nan_policy_for_fit accept precomputed kept_rows.
+        # TODO: Let apply_nan_policy_for_fit accept precomputed valid_rows.
         # With column dropping on, _pre_fit_design already selects the rows,
         # so they are selected twice.
         X, y, feature_mean = apply_nan_policy_for_fit(X_raw, y, self.nan_handling)

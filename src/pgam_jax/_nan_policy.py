@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal, assert_never, cast, get_args
+from typing import Literal, Sequence, assert_never, cast, get_args
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 NanHandling = Literal["zero", "drop"]
 VALID_NAN_HANDLING: tuple[NanHandling, ...] = get_args(NanHandling)
@@ -29,17 +30,18 @@ def _as_design_matrix(X_raw) -> jax.Array:
     return X_raw
 
 
-def _rows_with_nan(values: jax.Array) -> jax.Array:
+def _rows_with_nan(values) -> np.ndarray:
     """Return one boolean per sample indicating a NaN in that sample."""
+    values = np.asarray(values)
     if values.ndim == 0:
         raise ValueError("Expected an array with a sample axis.")
     if values.ndim == 1:
-        return jnp.isnan(values)
+        return np.isnan(values)
 
-    return jnp.any(jnp.isnan(values), axis=tuple(range(1, values.ndim)))
+    return np.any(np.isnan(values), axis=tuple(range(1, values.ndim)))
 
 
-def get_valid_y_rows(y, *, n_rows: int) -> jax.Array:
+def get_valid_y_rows(y, *, n_rows: int) -> np.ndarray:
     """Return response rows without NaNs after validating sample alignment."""
     y = jnp.asarray(y)
     if y.ndim == 0 or y.shape[0] != n_rows:
@@ -50,17 +52,63 @@ def get_valid_y_rows(y, *, n_rows: int) -> jax.Array:
     return ~_rows_with_nan(y)
 
 
+def get_valid_rows(
+    blocks: Sequence[np.ndarray], y, nan_handling: NanHandling
+) -> np.ndarray:
+    """
+    Return the rows that are valid under the chosen NaN policy, as a NumPy boolean mask.
+
+    Under "drop", a row is valid if its design row has no NaN and its
+    response is not NaN.
+    Under "zero", a row is valid if its response is not NaN. NaNs in the
+    design do not make a row invalid, because they are filled with zeros.
+
+    Callers that need at least one valid row call ``raise_on_no_valid_rows``
+    on this function's output.
+
+    Parameters
+    ----------
+    blocks :
+        Full-width feature blocks, one per component, with the same rows.
+    y :
+        Response, or None to use only the design.
+    nan_handling :
+        The NaN policy of the model.
+    """
+    nan_handling = validate_nan_handling(nan_handling)
+
+    # assume every row is valid
+    n_rows = blocks[0].shape[0]
+    valid_rows = np.ones(n_rows, dtype=bool)
+
+    # first, flip invalid design rows
+    if nan_handling == "zero":
+        pass  # zero-filling makes every design row usable
+    elif nan_handling == "drop":
+        for block in blocks:
+            valid_rows &= ~_rows_with_nan(block)
+    else:
+        assert_never(nan_handling)
+
+    # if given, also flip invalid y rows
+    if y is not None:
+        valid_rows &= get_valid_y_rows(y, n_rows=n_rows)
+
+    return valid_rows
+
+
 def _zero_fill(X: jax.Array) -> jax.Array:
     """Replace NaNs with zeros in X."""
     return jnp.where(jnp.isnan(X), jnp.zeros_like(X), X)
 
 
-def _raise_on_no_rows_kept(
-    kept_rows: jax.Array,
+def raise_on_no_valid_rows(
+    valid_rows: np.ndarray | jax.Array,
     *,
     nan_handling: NanHandling,
 ) -> None:
-    if not bool(jnp.any(kept_rows)):
+    """Raise if no row is valid."""
+    if not bool(jnp.any(valid_rows)):
         raise ValueError(
             f"No rows remain after applying nan_handling={nan_handling!r} "
             "and any response-row filtering."
@@ -85,28 +133,8 @@ def _kept_rows(
         kept_rows = valid_y_rows & ~_rows_with_nan(X_raw)
     else:
         assert_never(nan_handling)
-    _raise_on_no_rows_kept(kept_rows, nan_handling=nan_handling)
+    raise_on_no_valid_rows(kept_rows, nan_handling=nan_handling)
     return kept_rows
-
-
-# TODO: This will need a better design. Consider passing blocks instead of X_raw
-# Have a clear boundary between numpy and jax, or at least minimize conversion
-def kept_rows_for_fit(X_raw, y, nan_handling: NanHandling) -> jax.Array:
-    """
-    Return the rows that GAM.fit will keep, without building the design.
-
-    Empty-column detection needs these rows before centering, because
-    subtracting a column mean turns a sparse column into a dense one.
-    """
-    nan_handling = validate_nan_handling(nan_handling)
-
-    if nan_handling != "zero":
-        X_raw = _as_design_matrix(X_raw)
-    if y is None:
-        valid_y_rows = jnp.ones(X_raw.shape[0], dtype=bool)
-    else:
-        valid_y_rows = get_valid_y_rows(y, n_rows=X_raw.shape[0])
-    return _kept_rows(X_raw, valid_y_rows, nan_handling)
 
 
 def _fit_zero(

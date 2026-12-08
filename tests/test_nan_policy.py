@@ -1,5 +1,6 @@
 import jax.numpy as jnp
 import numpy as np
+import pynapple as nap
 import pytest
 
 import pgam_jax._nan_policy as nan_policy
@@ -7,6 +8,7 @@ from pgam_jax._nan_policy import (
     _rows_with_nan,
     apply_nan_policy_for_fit,
     apply_nan_policy_for_transform,
+    get_valid_rows,
     get_valid_y_rows,
     validate_nan_handling,
 )
@@ -52,6 +54,37 @@ def test_get_valid_y_rows_rejects_misaligned_responses(y):
 def test_rows_with_nan_rejects_scalar_input():
     with pytest.raises(ValueError, match="Expected an array with a sample axis"):
         _rows_with_nan(jnp.array(1.0))
+
+
+BLOCKS = [
+    jnp.array([[1.0], [3.0], [7.0], [11.0]]),
+    jnp.array([[jnp.nan], [5.0], [9.0], [13.0]]),  # NaN in the second block
+]
+Y = jnp.array([10.0, 20.0, jnp.nan, 40.0])
+
+
+@pytest.mark.parametrize(
+    ("mode", "y", "expected"),
+    [
+        ("zero", Y, [True, True, False, True]),
+        ("drop", Y, [False, True, False, True]),
+        ("zero", None, [True, True, True, True]),
+        ("drop", None, [False, True, True, True]),
+    ],
+    ids=["zero", "drop", "zero-no-y", "drop-no-y"],
+)
+def test_get_valid_rows(mode, y, expected):
+    valid_rows = get_valid_rows(BLOCKS, y, mode)
+    assert isinstance(valid_rows, np.ndarray)
+    np.testing.assert_array_equal(valid_rows, expected)
+
+
+def test_get_valid_rows_accepts_pynapple_blocks():
+    t = np.arange(4.0)
+    blocks = [nap.TsdFrame(t=t, d=np.asarray(block)) for block in BLOCKS]
+    np.testing.assert_array_equal(
+        get_valid_rows(blocks, Y, "drop"), [False, True, False, True]
+    )
 
 
 def test_fit_zero_removes_nan_responses_before_zero_fill_and_centering():
