@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import jax
 import nemos as nmo
 import numpy as np
@@ -7,6 +10,7 @@ import statsmodels.api as sm
 import statsmodels.formula.api as smf
 
 from pgam_jax import GAM, FixedCategory, RandomCategory
+from pgam_jax.penalty_utils import DROP_LAST_ROW_COL
 
 jax.config.update("jax_enable_x64", True)
 
@@ -622,3 +626,96 @@ def test_category_in_product_raises(case):
 
     with pytest.raises(NotImplementedError, match="MultiplicativeBasis"):
         GAM(basis).fit(inputs, y)
+
+
+MGCV_FIXTURE = Path(__file__).parent / "data" / "categorical_mgcv.json"
+# The category class of each mgcv case, and whether the case has a smooth.
+MGCV_CASES = {
+    "randomcategory": (RandomCategory, False),
+    "fixedcategory_smooth": (FixedCategory, True),
+    "randomcategory_smooth": (RandomCategory, True),
+}
+MGCV_METHODS = ("laplace_reml", "pql_reml")
+MGCV_TOLERANCES = {"fitted": 1e-4, "coef": 1e-5, "edf": 1e-4, "log_sp": 1e-3}
+MGCV_REGENERATE = (
+    "The pgam_jax spline is not the spline that the mgcv fits used. "
+    "Run scripts/generate_categorical_test_data.py to update the fixture."
+)
+
+
+@pytest.fixture(scope="module")
+def mgcv_reference():
+    return json.loads(MGCV_FIXTURE.read_text())
+
+
+def _assert_spline_matches_mgcv_fixture(gam, inputs, y, reference):
+    """
+    Check that pgam_jax builds the spline matrices that the fixture stores.
+
+    The mgcv fits got these matrices through paraPen. If pgam_jax builds a
+    different spline, the comparison with mgcv is not valid.
+    """
+    X_raw, infos = gam._prepare_design_matrix(inputs, y)
+    spline_info = infos[1]
+    assert spline_info.drops_identifiability_column, MGCV_REGENERATE
+    Xs = np.asarray(X_raw)[:, spline_info.identifiable_feature_slice]
+    S = np.stack(
+        [np.asarray(DROP_LAST_ROW_COL(s)) for s in gam._get_penalty_tree(infos)[1]]
+    )
+    np.testing.assert_allclose(
+        Xs, reference["Xs"], rtol=1e-8, atol=1e-10, err_msg=MGCV_REGENERATE
+    )
+    np.testing.assert_allclose(
+        S, reference["S"], rtol=1e-8, atol=1e-10, err_msg=MGCV_REGENERATE
+    )
+
+
+@pytest.mark.parametrize("method", MGCV_METHODS)
+@pytest.mark.parametrize("case", list(MGCV_CASES))
+def test_category_fit_matches_mgcv(mgcv_reference, case, method):
+    """
+    Category fits match mgcv.
+
+    The cases are y ~ s(a, bs = "re") (RandomCategory alone), and a FixedCategory
+    or a RandomCategory with a B-spline smooth. The mgcv models get the pgam_jax
+    spline design and penalties through paraPen, so the models are the same, and
+    only the coding of the category and the fitting code can differ. See
+    scripts/generate_categorical_test_data.py.
+
+    Each method has an mgcv reference that optimizes the same criterion. For
+    Poisson, gam(method = "REML") optimizes the Laplace-approximate REML, as
+    laplace_reml does. bam(method = "fREML") runs PQL, as pql_reml does. At each
+    IRLS step, it selects the smoothing parameters by the REML of the working
+    model, with the scale fixed at 1.
+    """
+    expected = mgcv_reference["cases"][case][method]
+    tol = MGCV_TOLERANCES
+    category_cls, with_smooth = MGCV_CASES[case]
+    a = np.array(mgcv_reference["a"])
+    x = np.array(mgcv_reference["x"])
+    y = np.array(mgcv_reference["y"])
+    basis = category_cls(mgcv_reference["levels"])
+    inputs = (a,)
+    if with_smooth:
+        spline = nmo.basis.BSplineEval(
+            mgcv_reference["n_basis_funcs"], bounds=tuple(mgcv_reference["bounds"])
+        )
+        basis = basis + spline
+        inputs = (a, x)
+    gam = GAM(basis, method=method)
+    if with_smooth:
+        _assert_spline_matches_mgcv_fixture(gam, inputs, y, mgcv_reference)
+
+    gam.fit(inputs, y)
+
+    np.testing.assert_allclose(
+        gam.predict(inputs), expected["fitted"], rtol=tol["fitted"]
+    )
+    category_coef = gam.coef_[gam.component_infos_[0].identifiable_feature_slice]
+    np.testing.assert_allclose(
+        category_coef, expected["category_coef"], atol=tol["coef"]
+    )
+    np.testing.assert_allclose(gam.edf_, expected["edf"], rtol=tol["edf"])
+    # regularizer_strength_ is on the log scale, one array per component.
+    log_sp = np.concatenate([np.atleast_1d(r) for r in gam.regularizer_strength_])
+    np.testing.assert_allclose(log_sp, expected["log_sp"], atol=tol["log_sp"])
