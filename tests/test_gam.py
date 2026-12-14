@@ -154,6 +154,13 @@ def test_edf_by_component_sums_to_total_edf():
         np.testing.assert_allclose(gam.edf_of_component(i), edf_by_component[i])
 
 
+def test_predict_requires_fitted_model():
+    gam = GAM(_basis())
+
+    with pytest.raises(AttributeError, match="not fitted"):
+        gam.predict((np.linspace(-1.0, 1.0, 10),))
+
+
 def test_smooth_significance_requires_fitted_model():
     gam = GAM(_basis())
 

@@ -1238,7 +1238,13 @@ class GAM:
             raw design contains a NaN. If any input is a pynapple object, the
             result is a ``Tsd`` with the time axis and time support of the
             pynapple inputs. Otherwise it is a jax array.
+
+        Raises
+        ------
+        AttributeError
+            If the model is not fitted.
         """
+        self._raise_if_not_fitted()
         self._validate_xi(xi, "GAM.predict")
 
         params = (self.coef_, self.intercept_)
@@ -1371,7 +1377,7 @@ class GAM:
         return _concurvity(X, blocks, beta=beta, full=full, as_dataframe=as_dataframe)
 
     def _raise_if_not_fitted(self):
-        if not hasattr(self, "_fit_derived_quantities"):
+        if not hasattr(self, "coef_"):
             raise AttributeError("GAM instance is not fitted yet. Call fit first.")
 
     # TODO: Test against original implementation
