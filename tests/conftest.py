@@ -9,7 +9,11 @@ import pytest
 from nemos.inverse_link_function_utils import exp
 from scipy.optimize._numdiff import approx_derivative
 
-from pgam_jax._identifiable_features import compute_features_identifiable
+from pgam_jax._identifiable_features import (
+    _compute_full_width_feature_blocks,
+    compute_features_identifiable,
+    reduce_component_blocks,
+)
 from pgam_jax._laplace_reml_fit import fit_beta  # noqa: F401 — re-exported for tests
 from pgam_jax._laplace_reml_vbeta import vbeta_and_logdet
 from pgam_jax._penalty_handler import PenaltyHandler
@@ -220,6 +224,15 @@ def gamma_gam_problem_phi2():
         y_draw=lambda rng, mu: rng.gamma(2.0, mu / 2.0),
         phi=2.0,
     )
+
+
+# ─── Design matrix ────────────────────────────────────────────────────────────
+
+
+def raw_design_matrix(infos, *inputs):
+    """Return the uncentered design on all rows, with its NaNs, for a given layout."""
+    blocks = _compute_full_width_feature_blocks(infos, *inputs)
+    return jnp.asarray(reduce_component_blocks(blocks, infos))
 
 
 # ─── Empty-column inspection ──────────────────────────────────────────────────

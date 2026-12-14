@@ -685,24 +685,6 @@ class GAM:
             self.basis, drop_conv_basis_col=self.drop_conv_basis_col
         )
 
-    # TODO: Remove this method. Only tests call it, because
-    # _post_fit_design now builds the design itself.
-    def _compute_raw_design_matrix(
-        self,
-        inputs: tuple[InputArray, ...],
-        infos: tuple[BasisComponentInfo, ...],
-    ) -> jnp.ndarray:
-        """
-        Build an uncentered design matrix with its NaNs intact.
-
-        The basis must already be set up. ``fit`` sets it up once, and
-        prediction reuses the basis state and the layout learned during fit.
-        """
-        X = reduce_component_blocks(
-            _compute_full_width_feature_blocks(infos, *inputs), infos
-        )
-        return jnp.asarray(X)
-
     def _pre_fit_design(
         self,
         inputs: tuple[InputArray, ...],
@@ -790,10 +772,7 @@ class GAM:
         This intentionally does not call ``basis.setup_basis``: predict should
         transform new inputs with the basis state learned during fit.
         """
-        if not hasattr(self, "feature_mean_"):
-            raise AttributeError(
-                "GAM instance is not fitted yet. Call fit before predict."
-            )
+        self._raise_if_not_fitted()
         infos = self.component_infos_
         blocks = _compute_full_width_feature_blocks(infos, *inputs)
         valid_rows = get_valid_rows(blocks, y, self.nan_handling)

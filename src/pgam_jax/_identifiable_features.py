@@ -432,7 +432,7 @@ def compute_features_identifiable(
     that want a usable design must subtract the per-column means of the
     training matrix. ``GAM._fit_design_matrix`` does this and stores the
     means as ``feature_mean_`` for reuse at prediction time
-    (``GAM._transform_design_matrix``).
+    (``GAM._post_fit_design``).
 
     Without that centering, smooth columns remain correlated with the
     intercept, which both leaves the model only weakly identifiable in

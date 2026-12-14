@@ -9,6 +9,7 @@ the WLS step inside the PQL outer loop fails with a contracting-dim mismatch.
 import nemos as nmo
 import numpy as np
 import pytest
+from conftest import raw_design_matrix
 
 from pgam_jax import GAM
 from pgam_jax._identifiable_features import compute_features_identifiable
@@ -175,7 +176,7 @@ def test_predict_reuses_fitted_basis_and_training_centering():
 
     assert pred.shape == x_pred.shape
     transformed, _ = gam._post_fit_design((x_pred,))
-    uncentered = gam._compute_raw_design_matrix((x_pred,), gam.component_infos_)
+    uncentered = raw_design_matrix(gam.component_infos_, x_pred)
     np.testing.assert_allclose(
         np.asarray(transformed),
         np.asarray(uncentered) - feature_mean,

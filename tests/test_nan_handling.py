@@ -2,6 +2,7 @@ import jax.numpy as jnp
 import nemos as nmo
 import numpy as np
 import pytest
+from conftest import raw_design_matrix
 
 from pgam_jax import GAM
 from pgam_jax._nan_policy import (
@@ -51,7 +52,7 @@ def test_zero_matches_legacy_zero_fill_then_center_behavior():
     y = jnp.arange(x.size, dtype=float)
 
     X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
-    X_raw = gam._compute_raw_design_matrix((x,), infos)
+    X_raw = raw_design_matrix(infos, x)
     X_zero = jnp.where(jnp.isnan(X_raw), 0.0, X_raw)
 
     assert gam.nan_handling == "zero"
@@ -67,7 +68,7 @@ def test_gam_fit_design_omits_nan_response_before_centering(nan_handling):
     y = jnp.arange(x.size, dtype=float).at[5].set(jnp.nan)
 
     X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
-    X_raw = gam._compute_raw_design_matrix((x,), infos)
+    X_raw = raw_design_matrix(infos, x)
     rows = ~jnp.isnan(y)
     expected_uncentered = X_raw[rows]
     expected_feature_mean = expected_uncentered.mean(axis=0)
@@ -87,7 +88,7 @@ def test_drop_conv_filters_the_built_design_without_changing_history():
     y = jnp.arange(x.size, dtype=float).at[10].set(jnp.nan)
 
     X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
-    X_raw = gam._compute_raw_design_matrix((x,), infos)
+    X_raw = raw_design_matrix(infos, x)
     valid_y_rows = get_valid_y_rows(y, n_rows=X_raw.shape[0])
     kept_rows = valid_y_rows & ~jnp.any(jnp.isnan(X_raw), axis=1)
     expected_uncentered = X_raw[kept_rows]

@@ -75,8 +75,6 @@ def get_valid_rows(
     nan_handling :
         The NaN policy of the model.
     """
-    nan_handling = validate_nan_handling(nan_handling)
-
     # assume every row is valid
     n_rows = blocks[0].shape[0]
     valid_rows = np.ones(n_rows, dtype=bool)
