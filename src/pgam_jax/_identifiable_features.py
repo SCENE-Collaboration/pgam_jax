@@ -614,9 +614,10 @@ def raise_on_levels_without_fit_data(
     coefficient. So this check looks at the full-width blocks, before the columns
     are dropped, and raises if a row uses a level that was dropped in fit.
 
-    ``GAM._post_fit_design`` calls it, so it runs for
+    ``GAM._post_fit_design`` calls it on the valid rows, so it runs for
     ``predict``, ``score``, and ``concurvity`` after a fit.
-    ``GAM.smooth_compute`` calls it on the block of the selected component.
+    ``GAM.smooth_compute`` calls it on all rows of the selected component's block.
+    All these rows are valid, because a ``FixedCategory`` block has no NaN.
 
     Parameters
     ----------
@@ -624,7 +625,8 @@ def raise_on_levels_without_fit_data(
         Fitted layout records of all components, one per block.
     blocks :
         Full-width feature blocks of the new inputs, one per component.
-        Before column drops.
+        Before column drops. Pass only the valid rows. An invalid row gets no
+        estimate, so its level does not matter.
 
     Raises
     ------

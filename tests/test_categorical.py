@@ -498,6 +498,51 @@ def test_fixedcategory_predict_level_without_fit_data_raises(empty, other_empty)
     gam.score((a,), y)
 
 
+@pytest.mark.parametrize("nan_handling", ["zero", "drop"])
+def test_fixedcategory_level_only_in_rows_with_nan_y(nan_handling):
+    """
+    Score accepts its training data if a level occurs only in rows with NaN y.
+
+    The fit drops the column of "a2". Score does not use the rows with NaN y, so
+    it does not need an estimate for "a2". Predict has no y, so it must still
+    raise for these rows.
+    """
+    a, _, y = _category_data()
+    y = np.where(a == "a2", np.nan, y)
+    gam = GAM(
+        FixedCategory(LEVELS_A), drop_empty_columns=True, nan_handling=nan_handling
+    ).fit((a,), y)
+
+    used = a != "a2"
+    np.testing.assert_allclose(gam.score((a,), y), gam.score((a[used],), y[used]))
+    with pytest.raises(ValueError, match="'a2'"):
+        gam.predict((a,))
+
+
+def test_fixedcategory_level_only_in_rows_with_nan_x():
+    """
+    A model accepts its training data if a level occurs only in rows with NaN x.
+
+    Under "drop", these rows are not valid, and the fit drops the column of "a2".
+    Predict gives NaN at these rows. Score and concurvity do not use them.
+    """
+    a, _, y = _category_data()
+    x = np.random.default_rng(1).uniform(0, 1, a.size)
+    x[a == "a2"] = np.nan
+    basis = FixedCategory(LEVELS_A) + nmo.basis.BSplineEval(6, bounds=(0, 1))
+    gam = GAM(basis, drop_empty_columns=True, nan_handling="drop").fit((a, x), y)
+
+    used = a != "a2"
+    xi_used = (a[used], x[used])
+    prediction = np.asarray(gam.predict((a, x)))
+    np.testing.assert_array_equal(np.isnan(prediction), ~used)
+    np.testing.assert_allclose(prediction[used], gam.predict(xi_used))
+    np.testing.assert_allclose(gam.score((a, x), y), gam.score(xi_used, y[used]))
+    concurvity = gam.concurvity((a, x))
+    for measure, expected in gam.concurvity(xi_used).items():
+        np.testing.assert_allclose(concurvity[measure], expected)
+
+
 @pytest.mark.parametrize("empty_level", ["a0", "a4"])
 def test_fixedcategory_smooth_compute_level_without_fit_data_raises(empty_level):
     """An empty level must raise before its encoding becomes the reference row."""
