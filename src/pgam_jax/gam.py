@@ -747,6 +747,9 @@ class GAM:
         if y is not None:
             raise_on_fixedcategory_levels_without_counts(infos, fit_blocks, y_valid)
             raise_on_rank_deficient_fixedcategory_design(infos, fit_blocks)
+            # TODO: Detect Poisson separation across multiple FixedCategory
+            # terms. Positive counts at every level and a full-rank design
+            # do not guarantee finite coefficient estimates.
 
         X = jnp.asarray(reduce_component_blocks(fit_blocks, infos))
         X = fill_or_reject_nans(X, self.nan_handling)

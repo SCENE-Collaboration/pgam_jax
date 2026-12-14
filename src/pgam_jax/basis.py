@@ -70,6 +70,24 @@ class FixedCategory(_StrictCategory):
     If ``drop_empty_columns`` is set, it drops the levels without fit data.
     Then the reference level is the last level with fit data.
     ``predict`` raises for a level without fit data.
+
+    Notes
+    -----
+    If a level has only zero counts on the rows used for fitting, its log
+    rate has no finite estimate. ``GAM.fit`` raises a ``ValueError`` in this case.
+
+    With multiple ``FixedCategory`` terms, Poisson separation can occur even
+    when every level has at least one positive count. The likelihood can
+    keep increasing as some coefficients grow and others decrease without
+    bound. ``GAM.fit`` does not detect all such cases. It can return very
+    large coefficients and unreliable predictions, especially for
+    combinations of levels absent from the training data.
+
+    If this happens, consider merging levels, removing a term, or using
+    ``RandomCategory`` if a random effect is appropriate.
+
+    For details on separation, see
+    `Correia, Guimarães and Zylkin <https://arxiv.org/abs/1903.01633>`_.
     """
 
 
