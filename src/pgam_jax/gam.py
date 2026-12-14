@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Callable, Literal
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
+import numpy as np
 from jaxopt import LBFGS, ScipyMinimize
 from nemos.basis import (
     AdditiveBasis,
@@ -41,11 +42,10 @@ from ._laplace_reml_fit import laplace_reml_outer_iteration, make_inner_solver
 from ._nan_policy import (
     NanHandling,
     _rows_with_nan,
-    apply_nan_policy_for_transform,
     center_for_fit,
+    fill_or_keep_nans,
     fill_or_reject_nans,
     get_valid_rows,
-    get_valid_y_rows,
     raise_on_no_valid_rows,
     validate_nan_handling,
 )
@@ -778,9 +778,14 @@ class GAM:
     def _post_fit_design(
         self,
         inputs: tuple[InputArray, ...],
-    ) -> jnp.ndarray:
+        y: jnp.ndarray | None = None,
+    ) -> tuple[jnp.ndarray, np.ndarray]:
         """
-        Build a row-preserving design using the fitted NaN policy.
+        Build a row-preserving design and pick the valid rows.
+
+        Return ``(X, valid_rows)``. ``X`` has all input rows, centered with the
+        means from fit.
+        ``y`` is only used to pick the valid rows.
 
         This intentionally does not call ``basis.setup_basis``: predict should
         transform new inputs with the basis state learned during fit.
@@ -792,12 +797,11 @@ class GAM:
         infos = self.component_infos_
         blocks = _compute_full_width_feature_blocks(infos, *inputs)
         raise_on_levels_without_fit_data(infos, blocks)
+        valid_rows = get_valid_rows(blocks, y, self.nan_handling)
         X_raw = jnp.asarray(reduce_component_blocks(blocks, infos))
-        return apply_nan_policy_for_transform(
-            X_raw,
-            self.feature_mean_,
-            self.nan_handling,
-        )
+        X = fill_or_keep_nans(X_raw, self.nan_handling)
+        X -= self.feature_mean_
+        return X, valid_rows
 
     def _init_regularizer_strength(
         self, penalty_tree: list[jnp.ndarray]
@@ -1213,7 +1217,7 @@ class GAM:
             inputs.
         """
         w, b = params
-        X = self._post_fit_design(xi)
+        X, _ = self._post_fit_design(xi)
         return self.observation_model.default_inverse_link_function(X @ w + b)
 
     def predict(self, xi: tuple[InputArray, ...]) -> jnp.ndarray | Tsd:
@@ -1341,11 +1345,10 @@ class GAM:
         self._validate_xi(xi, "GAM.concurvity")
         if hasattr(self, "coef_"):
             # Post-fit: reuse the cached centering and the fitted β.
-            X_transformed = self._post_fit_design(xi)
-            valid_X_rows = ~_rows_with_nan(X_transformed)
-            if not bool(jnp.any(valid_X_rows)):
+            X_transformed, valid_rows = self._post_fit_design(xi)
+            if not np.any(valid_rows):
                 raise ValueError("No valid design rows remain for concurvity.")
-            X_smooths = X_transformed[valid_X_rows]
+            X_smooths = X_transformed[valid_rows]
             X = prepend_ones_for_intercept(X_smooths)
             beta = jnp.concatenate([jnp.atleast_1d(self.intercept_), self.coef_])
             blocks = term_blocks_from_infos(self.component_infos_)
@@ -1463,17 +1466,18 @@ class GAM:
         raise_on_levels_without_fit_data((info,), (full_width_block,))
         fX = jnp.asarray(info.reduce_features(full_width_block))
 
-        nan_filter = jnp.any(jnp.isnan(fX), axis=1)
-        if not bool(jnp.any(~nan_filter)):
+        nan_rows = _rows_with_nan(fX)
+        if np.all(nan_rows):
             raise ValueError(
                 "No valid rows remain after evaluating the selected smooth. "
                 "For convolutional smooths, pass an input longer than the "
                 "basis window so at least one row is not NaN-padded."
             )
 
-        center = jnp.mean(fX[~nan_filter], axis=0)
+        center = jnp.mean(fX[~nan_rows], axis=0)
 
-        fX = apply_nan_policy_for_transform(fX, center, self.nan_handling)
+        fX = fill_or_keep_nans(fX, self.nan_handling)
+        fX -= center
 
         mean_y = fX @ self.coef_[info.identifiable_feature_slice]
 
@@ -1798,18 +1802,17 @@ class GAM:
         """
         self._validate_xi(xi, "GAM.score")
         y = self._validate_y(xi, y, "GAM.score")
-        X = self._post_fit_design(xi)
-        valid_X_rows = ~_rows_with_nan(X)
-        valid_y_rows = get_valid_y_rows(y, n_rows=X.shape[0])
-        score_rows = valid_X_rows & valid_y_rows
-        if not bool(jnp.any(score_rows)):
+        X, valid_rows = self._post_fit_design(xi, y)
+        if not np.any(valid_rows):
             raise ValueError("No valid rows remain for scoring.")
+        X = X[valid_rows]
+        y = y[valid_rows]
 
         mu = self.observation_model.default_inverse_link_function(
-            X[score_rows] @ self.coef_ + self.intercept_
+            X @ self.coef_ + self.intercept_
         )
         return self.observation_model.log_likelihood(
-            y[score_rows],
+            y,
             mu,
             scale=self.scale_,
             aggregate_sample_scores=aggregate_sample_scores,

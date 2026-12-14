@@ -139,48 +139,25 @@ def fill_or_reject_nans(X: jax.Array, nan_handling: NanHandling) -> jax.Array:
         assert_never(nan_handling)
 
 
+def fill_or_keep_nans(X: jax.Array, nan_handling: NanHandling) -> jax.Array:
+    """
+    Return the design with NaNs filled or kept, depending on the policy.
+
+    Used when transforming new data.
+    Under "zero", each NaN becomes 0.
+    Under "drop", NaNs stay, so the output shape of ``GAM.predict`` does not change
+    and for these rows the output becomes NaN.
+    """
+    if nan_handling == "zero":
+        return _zero_fill(X)
+    elif nan_handling == "drop":
+        return X
+    else:
+        assert_never(nan_handling)
+
+
 def center_for_fit(X) -> tuple[jax.Array, jax.Array]:
     """Center an already row and column-filtered design matrix."""
     X = _as_design_matrix(X)
     X, feature_mean = _center(X)
     return X, feature_mean
-
-
-def _transform_zero(
-    X_raw: jax.Array,
-    feature_mean: jax.Array,
-) -> jax.Array:
-    """Zero-fill and retain every transformed design row."""
-    return _zero_fill(X_raw) - feature_mean
-
-
-def _transform_drop(
-    X_raw: jax.Array,
-    feature_mean: jax.Array,
-) -> jax.Array:
-    """Preserve design NaNs while applying the fitted feature mean."""
-    return X_raw - feature_mean
-
-
-def apply_nan_policy_for_transform(
-    X_raw,
-    feature_mean,
-    nan_handling: NanHandling,
-) -> jax.Array:
-    """Apply a design policy without changing the number of rows."""
-    X_raw = _as_design_matrix(X_raw)
-    feature_mean = jnp.asarray(feature_mean)
-    nan_handling = validate_nan_handling(nan_handling)
-
-    expected_mean_shape = (X_raw.shape[1],)
-    if feature_mean.shape != expected_mean_shape:
-        raise ValueError(
-            f"feature_mean must have shape {expected_mean_shape}, "
-            f"got {feature_mean.shape}."
-        )
-
-    if nan_handling == "zero":
-        return _transform_zero(X_raw, feature_mean)
-    if nan_handling == "drop":
-        return _transform_drop(X_raw, feature_mean)
-    assert_never(nan_handling)

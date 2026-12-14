@@ -5,8 +5,8 @@ import pytest
 
 from pgam_jax._nan_policy import (
     _rows_with_nan,
-    apply_nan_policy_for_transform,
     center_for_fit,
+    fill_or_keep_nans,
     fill_or_reject_nans,
     get_valid_rows,
     get_valid_y_rows,
@@ -115,25 +115,13 @@ def test_center_for_fit_subtracts_column_means():
     np.testing.assert_allclose(X, [[-4.0, -4.0], [4.0, 4.0]])
 
 
-def test_transform_handlers_preserve_rows_and_expose_policy_eligibility():
-    X_raw = jnp.array([[1.0, jnp.nan], [3.0, 5.0]])
-    feature_mean = jnp.array([2.0, 4.0])
+def test_fill_or_keep_nans():
+    X = jnp.array([[1.0, jnp.nan], [3.0, 5.0]])
 
-    zero = apply_nan_policy_for_transform(X_raw, feature_mean, "zero")
-    drop = apply_nan_policy_for_transform(X_raw, feature_mean, "drop")
-
-    np.testing.assert_allclose(zero, [[-1.0, -4.0], [1.0, 1.0]])
-    np.testing.assert_allclose(
-        drop,
-        [[-1.0, np.nan], [1.0, 1.0]],
-    )
-    np.testing.assert_array_equal(~_rows_with_nan(zero), [True, True])
-    np.testing.assert_array_equal(~_rows_with_nan(drop), [False, True])
+    np.testing.assert_allclose(fill_or_keep_nans(X, "zero"), [[1.0, 0.0], [3.0, 5.0]])
+    np.testing.assert_array_equal(fill_or_keep_nans(X, "drop"), X)
 
 
-def test_policy_helpers_validate_design_and_feature_shapes():
+def test_center_for_fit_rejects_non_2d_input():
     with pytest.raises(ValueError, match="2-dimensional"):
         center_for_fit(jnp.ones(3))
-
-    with pytest.raises(ValueError, match="feature_mean must have shape"):
-        apply_nan_policy_for_transform(jnp.ones((3, 2)), jnp.ones(3), "zero")
