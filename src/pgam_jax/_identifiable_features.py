@@ -601,7 +601,10 @@ def raise_on_rank_deficient_fixedcategory_design(
 
 
 def raise_on_levels_without_fit_data(
-    infos: tuple[BasisComponentInfo, ...], blocks: Sequence[np.ndarray]
+    infos: tuple[BasisComponentInfo, ...],
+    blocks: Sequence[np.ndarray],
+    *,
+    valid_rows: np.ndarray | None = None,
 ) -> None:
     """
     Raise if an input uses a ``FixedCategory`` level whose column was dropped in fit.
@@ -614,7 +617,7 @@ def raise_on_levels_without_fit_data(
     coefficient. So this check looks at the full-width blocks, before the columns
     are dropped, and raises if a row uses a level that was dropped in fit.
 
-    ``GAM._post_fit_design`` calls it on the valid rows, so it runs for
+    ``GAM._post_fit_design`` passes the valid row mask, so the check runs for
     ``predict``, ``score``, and ``concurvity`` after a fit.
     ``GAM.smooth_compute`` calls it on all rows of the selected component's block.
     All these rows are valid, because a ``FixedCategory`` block has no NaN.
@@ -624,21 +627,25 @@ def raise_on_levels_without_fit_data(
     infos :
         Fitted layout records of all components, one per block.
     blocks :
-        Full-width feature blocks of the new inputs, one per component.
-        Before column drops. Pass only the valid rows. An invalid row gets no
-        estimate, so its level does not matter.
+        Full-width feature blocks of the new inputs, one per component,
+        before column drops.
+    valid_rows :
+        Boolean mask of rows that receive an estimate. If None, check all rows.
 
     Raises
     ------
     ValueError
-        If a row uses a ``FixedCategory`` level whose column was dropped in fit.
+        If a valid row uses a ``FixedCategory`` level whose column was dropped in fit.
     """
     for info, block in zip(infos, blocks, strict=True):
         if not isinstance(info.basis, FixedCategory) or not info.is_masked:
             continue
         block = np.asarray(block)
         dropped_in_fit = ~info.nonempty_mask
-        dropped_now_has_data = np.any(block[:, dropped_in_fit], axis=0)
+        dropped_block = block[:, dropped_in_fit]
+        if valid_rows is not None:
+            dropped_block = dropped_block[valid_rows]
+        dropped_now_has_data = np.any(dropped_block, axis=0)
         if np.any(dropped_now_has_data):
             unfit_categories = info.basis.categories[dropped_in_fit]
             unfit_categories_with_data = unfit_categories[dropped_now_has_data]

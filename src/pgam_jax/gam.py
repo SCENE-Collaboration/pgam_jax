@@ -776,7 +776,7 @@ class GAM:
         infos = self.component_infos_
         blocks = _compute_full_width_feature_blocks(infos, *inputs)
         valid_rows = get_valid_rows(blocks, y, self.nan_handling)
-        raise_on_levels_without_fit_data(infos, [block[valid_rows] for block in blocks])
+        raise_on_levels_without_fit_data(infos, blocks, valid_rows=valid_rows)
         X_raw = jnp.asarray(reduce_component_blocks(blocks, infos))
         X = fill_or_keep_nans(X_raw, self.nan_handling)
         X -= self.feature_mean_
