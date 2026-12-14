@@ -86,11 +86,13 @@ from .penalty_utils import (
 if TYPE_CHECKING:
     from pynapple import Tsd
 
-SupportedBSplineBasis = (
+SupportedBasis = (
     BSplineEval
     | CyclicBSplineEval
     | BSplineConv
     | CyclicBSplineConv
+    | FixedCategory
+    | RandomCategory
     | AdditiveBasis
     | MultiplicativeBasis
 )
@@ -204,15 +206,28 @@ class GAM:
     """
     Generalized Additive Model.
 
-    Wraps supported nemos ``Basis`` objects and an ``ObservationModel`` to fit a GAM.
+    Fit a GAM with smooth and categorical terms using nemos basis functions
+    and observation models.
 
     Parameters
     ----------
     basis :
-        A nemos ``Basis`` describing the smooth terms.
-        Must be a ``(Cyclic)BSplineEval``, ``(Cyclic)BSplineConv``, or an additive or
-        multiplicative composite of such bases.
-        Evaluation bases require ``bounds`` set.
+        A basis describing the terms of the model. Supported bases include
+
+        - ``BSplineEval`` and ``CyclicBSplineEval`` for smooth functions of a
+          covariate. Both require explicit ``bounds``.
+        - ``BSplineConv`` and ``CyclicBSplineConv`` for convolutional smooths.
+        - ``FixedCategory`` for categorical variables with unpenalized
+          coefficients. The last level with fit data is the reference level.
+        - ``RandomCategory`` for categorical variables with a ridge penalty
+          that shrinks the level effects toward zero.
+
+        Combine terms with ``+`` to build an additive model. Use ``*`` between
+        spline bases to build tensor product smooths. Multiplicative bases
+        containing categorical terms are unsupported.
+
+        For categorical variables, use ``pgam_jax.FixedCategory`` or
+        ``pgam_jax.RandomCategory`` instead of ``nemos.basis.Category``.
     observation_model :
         A nemos observation model. Currently only ``PoissonObservations()`` is supported.
     maxiter :
@@ -258,8 +273,9 @@ class GAM:
         so that automatic dropping is disabled.
         The explicit convolutional column drop option is unchanged.
 
-        ``FixedCategory`` and ``RandomCategory`` ignore the integer threshold.
-        They drop only levels without fit data.
+        For ``FixedCategory`` and ``RandomCategory``, any positive integer has
+        the same effect as ``True``. Only levels without fit data are dropped.
+        Rare levels remain distinct.
 
         A basis built over a full covariate range produces empty columns
         whenever the data cover only part of that range. Dropping columns
@@ -299,6 +315,8 @@ class GAM:
         Design NaNs can appear without NaN inputs. nemos bases return NaN for inputs outside
         ``bounds``. Convolutional bases return NaN at the start of each epoch, at rows without
         a full history. ``"drop"`` omits these rows too, and does not warn.
+        Categorical inputs cannot contain NaNs or unknown labels. Both raise an error during basis
+        evaluation, before the NaN policy is applied.
 
     Attributes
     ----------
@@ -340,7 +358,7 @@ class GAM:
 
     def __init__(
         self,
-        basis: SupportedBSplineBasis,
+        basis: SupportedBasis,
         observation_model: Observations = PoissonObservations(),
         maxiter: int = 100,
         tol_update: float = 1e-5,
