@@ -702,7 +702,8 @@ def _assert_spline_matches_mgcv_fixture(gam, inputs, y, reference):
     The mgcv fits got these matrices through paraPen. If pgam_jax builds a
     different spline, the comparison with mgcv is not valid.
     """
-    X_raw, _, infos = gam._pre_fit_design(inputs, y)
+    X, _, infos, feature_mean = gam._pre_fit_design(inputs, y)
+    X_raw = X + feature_mean  # the fixture stores uncentered columns
     spline_info = infos[1]
     assert spline_info.drops_identifiability_column, MGCV_REGENERATE
     Xs = np.asarray(X_raw)[:, spline_info.identifiable_feature_slice]

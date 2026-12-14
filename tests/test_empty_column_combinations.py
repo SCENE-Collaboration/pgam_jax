@@ -504,7 +504,7 @@ def _assert_concurvity_call(call, design, layout, beta, full, context):
 def test_fit_preparation_matches_the_reference(case, nan_handling):
     data = _build_data(case)
     gam = _make_gam(case, nan_handling)
-    X, y_aligned, infos, feature_mean = gam._fit_design_matrix(
+    X, y_aligned, infos, feature_mean = gam._pre_fit_design(
         data.inputs, jnp.asarray(data.y)
     )
 
@@ -584,7 +584,7 @@ def test_response_nan_rows_do_not_count_toward_min_obs(nan_handling):
     gam = GAM(
         _bspline(8), drop_empty_columns=_CROSSING_MIN_OBS, nan_handling=nan_handling
     )
-    X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), jnp.asarray(y))
+    X, y_aligned, infos, feature_mean = gam._pre_fit_design((x,), jnp.asarray(y))
 
     expected_mask = np.array([True] * 6 + [False] * 2)
     np.testing.assert_array_equal(infos[0].nonempty_mask, expected_mask)
@@ -638,9 +638,7 @@ def test_nan_rows_of_another_component_count_only_under_zero(nan_handling):
         drop_empty_columns=_CROSSING_MIN_OBS,
         nan_handling=nan_handling,
     )
-    X, y_aligned, infos, feature_mean = gam._fit_design_matrix(
-        (x, second), jnp.asarray(y)
-    )
+    X, y_aligned, infos, feature_mean = gam._pre_fit_design((x, second), jnp.asarray(y))
 
     expected_mask = np.arange(8) < n_kept
     np.testing.assert_array_equal(infos[0].nonempty_mask, expected_mask)

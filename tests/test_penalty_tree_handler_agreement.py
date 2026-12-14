@@ -68,7 +68,7 @@ def _prepared(basis, xi, drop_empty_columns):
     """Run the layout detection only, without a full fit."""
     gam = GAM(basis, drop_empty_columns=drop_empty_columns)
     counts = jnp.ones(N_SAMPLES)
-    _, _, infos, _ = gam._fit_design_matrix(xi, counts)
+    _, _, infos, _ = gam._pre_fit_design(xi, counts)
     return gam, infos
 
 

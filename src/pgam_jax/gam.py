@@ -689,18 +689,30 @@ class GAM:
         self,
         inputs: tuple[InputArray, ...],
         y: jnp.ndarray | None = None,
-    ) -> tuple[jnp.ndarray, jnp.ndarray | None, tuple[BasisComponentInfo, ...]]:
+    ) -> tuple[
+        jnp.ndarray, jnp.ndarray | None, tuple[BasisComponentInfo, ...], jnp.ndarray
+    ]:
         """
-        Set up the basis, pick the valid rows, and choose the columns on them.
+        Set up the basis, pick the valid rows, and build the design on them.
 
-        Return ``(X, y, infos)``. ``X`` is the design on the valid rows, with
-        NaNs filled under "zero", not centered. ``y`` is the response on the
-        same rows, or None. ``infos`` is the column layout. No fitted state is
-        stored.
+        Parameters
+        ----------
+        inputs :
+            Input arrays, one per input dimension of the basis.
+        y :
+            Response, or None. Used to help determine valid rows (see ``get_valid_rows``).
+            Without a response, the valid rows depend only on the design and the NaN
+            policy, and the checks for zero counts and for rank do not run. Concurvity
+            before fit calls it this way.
 
-        Without a response, the valid rows depend only on the design and the NaN
-        policy, and the checks that need a response do not run. Concurvity before
-        fit calls it this way.
+        Returns
+        -------
+        X, y, infos, feature_mean :
+            - ``X`` is the centered design on the valid rows, with NaNs filled
+              under "zero" before centering.
+            - ``y`` is the response on the same rows, or None.
+            - ``infos`` is the column layout.
+            - ``feature_mean`` has the column means that were subtracted from ``X``.
 
         Raises
         ------
@@ -738,24 +750,9 @@ class GAM:
 
         X = jnp.asarray(reduce_component_blocks(fit_blocks, infos))
         X = fill_or_reject_nans(X, self.nan_handling)
-
-        return X, y_valid, infos
-
-    def _fit_design_matrix(
-        self,
-        inputs: tuple[InputArray, ...],
-        y: jnp.ndarray,
-    ) -> tuple[jnp.ndarray, jnp.ndarray, tuple[BasisComponentInfo, ...], jnp.ndarray]:
-        """
-        Prepare the fitting design, its layout, and its column means.
-
-        Return ``(X, y, infos, feature_mean)`` without caching fitted state.
-        ``fit`` stores the layout and the means only after it succeeds.
-        """
-        X, y, infos = self._pre_fit_design(inputs, y)
         X, feature_mean = center_for_fit(X)
 
-        return X, y, infos, feature_mean
+        return X, y_valid, infos, feature_mean
 
     def _post_fit_design(
         self,
@@ -1095,7 +1092,7 @@ class GAM:
         self._validate_xi(xi, "GAM.fit")
         y = self._validate_y(xi, y, "GAM.fit")
 
-        X, y, infos, feature_mean = self._fit_design_matrix(xi, y)
+        X, y, infos, feature_mean = self._pre_fit_design(xi, y)
 
         penalty_tree = self._get_penalty_tree(infos)
         ph = self._build_penalty_handler(penalty_tree, infos)
@@ -1348,9 +1345,8 @@ class GAM:
                 stacklevel=2,
             )
             # Recompute the layout on xi, ignoring any unsuccessful fit's mask.
-            X, _, infos = self._pre_fit_design(xi)
+            X_smooths, _, infos, _ = self._pre_fit_design(xi)
             blocks = term_blocks_from_infos(infos)
-            X_smooths, _ = center_for_fit(X)
             X = prepend_ones_for_intercept(X_smooths)
             beta = None
         return _concurvity(X, blocks, beta=beta, full=full, as_dataframe=as_dataframe)

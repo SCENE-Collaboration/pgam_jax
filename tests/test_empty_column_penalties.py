@@ -47,7 +47,7 @@ def _spread_inputs(n=600, seed=1):
 def _prepared(basis, xi, counts, drop_empty_columns):
     """Run detection only, without a full fit, and store the layout as fit does."""
     gam = GAM(basis, drop_empty_columns=drop_empty_columns)
-    _, _, infos, feature_mean = gam._fit_design_matrix(xi, counts)
+    _, _, infos, feature_mean = gam._pre_fit_design(xi, counts)
     gam.component_infos_ = infos
     gam.feature_mean_ = feature_mean
     return gam
@@ -80,8 +80,8 @@ class TestDetectionOnATensorBasis:
         xi, counts = _island_inputs()
         on = _prepared(tensor_basis, xi, counts, drop_empty_columns=True)
         off = _prepared(tensor_basis, xi, counts, drop_empty_columns=False)
-        X_on, *_ = on._fit_design_matrix(xi, counts)
-        X_off, *_ = off._fit_design_matrix(xi, counts)
+        X_on, *_ = on._pre_fit_design(xi, counts)
+        X_off, *_ = off._pre_fit_design(xi, counts)
         n_nonempty = on.component_infos_[0].n_nonempty
         assert X_on.shape[1] == n_nonempty - 1
         assert X_off.shape[1] == 64 - 1
@@ -267,7 +267,7 @@ class TestMaskedSqrtIsCorrect:
     def test_nearly_dependent_survivors_match_dense_penalized_solve(self, lam):
         x = np.random.default_rng(0).uniform(0.02, 0.45, 400)
         gam = GAM(_bspline(10), drop_empty_columns=26)
-        X, _, infos, _ = gam._fit_design_matrix((x,), np.ones(len(x)))
+        X, _, infos, _ = gam._pre_fit_design((x,), np.ones(len(x)))
         info = infos[0]
         assert not info.drops_identifiability_column
         assert np.linalg.cond(X) > 1e4

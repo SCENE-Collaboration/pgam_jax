@@ -27,7 +27,7 @@ def _prepare_fitted_state(nan_handling):
     gam = GAM(_eval_basis(), nan_handling=nan_handling)
     x_train = np.linspace(0.0, 1.0, 40)
     y_train = jnp.arange(x_train.size, dtype=float)
-    X, _, infos, feature_mean = gam._fit_design_matrix((x_train,), y_train)
+    X, _, infos, feature_mean = gam._pre_fit_design((x_train,), y_train)
     gam.component_infos_ = infos
     gam.feature_mean_ = feature_mean
     gam.coef_ = jnp.linspace(0.05, 0.15, X.shape[1])
@@ -51,7 +51,7 @@ def test_zero_matches_legacy_zero_fill_then_center_behavior():
     x[4] = np.nan
     y = jnp.arange(x.size, dtype=float)
 
-    X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
+    X, y_aligned, infos, feature_mean = gam._pre_fit_design((x,), y)
     X_raw = raw_design_matrix(infos, x)
     X_zero = jnp.where(jnp.isnan(X_raw), 0.0, X_raw)
 
@@ -67,7 +67,7 @@ def test_gam_fit_design_omits_nan_response_before_centering(nan_handling):
     x = np.linspace(0.0, 1.0, 20)
     y = jnp.arange(x.size, dtype=float).at[5].set(jnp.nan)
 
-    X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
+    X, y_aligned, infos, feature_mean = gam._pre_fit_design((x,), y)
     X_raw = raw_design_matrix(infos, x)
     rows = ~jnp.isnan(y)
     expected_uncentered = X_raw[rows]
@@ -87,7 +87,7 @@ def test_drop_conv_filters_the_built_design_without_changing_history():
     x = np.arange(20.0)
     y = jnp.arange(x.size, dtype=float).at[10].set(jnp.nan)
 
-    X, y_aligned, infos, feature_mean = gam._fit_design_matrix((x,), y)
+    X, y_aligned, infos, feature_mean = gam._pre_fit_design((x,), y)
     X_raw = raw_design_matrix(infos, x)
     valid_y_rows = get_valid_y_rows(y, n_rows=X_raw.shape[0])
     kept_rows = valid_y_rows & ~jnp.any(jnp.isnan(X_raw), axis=1)
@@ -175,7 +175,7 @@ def test_drop_postfit_concurvity_matches_manually_filtered_design():
     gam = GAM(basis, nan_handling="drop")
     x1_train = np.linspace(0.0, 1.0, 80)
     x2_train = np.linspace(1.0, 0.0, 80) ** 2
-    X_train, _, infos, feature_mean = gam._fit_design_matrix(
+    X_train, _, infos, feature_mean = gam._pre_fit_design(
         (x1_train, x2_train),
         jnp.ones(x1_train.size),
     )
@@ -211,13 +211,13 @@ def test_all_invalid_drop_behaviors():
         nan_handling="drop",
     )
     with pytest.raises(ValueError, match="No rows remain"):
-        unfitted._fit_design_matrix((np.arange(6.0),), jnp.ones(6))
+        unfitted._pre_fit_design((np.arange(6.0),), jnp.ones(6))
 
     gam = GAM(
         nmo.basis.BSplineConv(n_basis_funcs=5, window_size=8),
         nan_handling="drop",
     )
-    X_train, _, infos, feature_mean = gam._fit_design_matrix(
+    X_train, _, infos, feature_mean = gam._pre_fit_design(
         (np.arange(30.0),), jnp.ones(30)
     )
     gam.component_infos_ = infos

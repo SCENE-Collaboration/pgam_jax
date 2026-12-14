@@ -430,8 +430,8 @@ def compute_features_identifiable(
     The returned matrix has one column dropped per eval-basis component to
     remove collinearity with the intercept, but is NOT mean-centered. Callers
     that want a usable design must subtract the per-column means of the
-    training matrix. ``GAM._fit_design_matrix`` does this and stores the
-    means as ``feature_mean_`` for reuse at prediction time
+    training matrix. ``GAM._pre_fit_design`` does this, and ``GAM.fit`` stores
+    the means as ``feature_mean_`` for reuse at prediction time
     (``GAM._post_fit_design``).
 
     Without that centering, smooth columns remain correlated with the
