@@ -93,6 +93,9 @@ def _score_grad_blocks(
     for j, S_j in enumerate(S_per_term):
         groups[S_j.shape].append(j)
 
+    # vmap is over G, the leading axis in each group
+    # einsum preserves the penalty dimension K, and k indexes the K penalties of the term j
+    # S_j: (K, Q, Q), factor_j: (Q, n_cols), left_j and beta_hat_j: (Q,), lam_j: (K,)
     def _per_term_grad(S_j, factor_j, left_j, beta_hat_j, lam_j):
         # REML: rss_grad[k] = lam_j[k] * beta_hat_j.T @ S_j[k] @ beta_hat_j
         # GCV: alpha_grad[k] = 2 * lam_j[k] * left_j.T @ S_j[k] @ beta_hat_j
@@ -109,8 +112,13 @@ def _score_grad_blocks(
     bilinear_terms = [None] * len(S_per_term)
     trace_terms = [None] * len(S_per_term)
 
-    # shape glossary: G is the number of terms in the group.
-    # n_cols is the number of columns of trace_factor.
+    # shape glossary:
+    # Q: number of coefficients per term, after identifiability constraints.
+    # G: number of terms in the vmap group, all sharing the same penalty shape (K, Q, Q)
+    # K: number of penalization terms per term. For example, a 1D B-spline smooth usually
+    #    has K=2, one derivative-based penalty + one penalty on its null-space.
+    #    See `compute_energy_penalty_tensor_additive_component`
+    # n_cols: the number of columns of trace_factor.
     for member_indices in groups.values():
         group_coef_indices = np.stack([term_coef_indices[j] for j in member_indices])
         group_trace_factor = trace_factor[group_coef_indices]  # (G, Q, n_cols)
